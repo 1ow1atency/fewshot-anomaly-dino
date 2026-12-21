@@ -1,0 +1,12 @@
+# Demo application dependencies (FastAPI service + Streamlit UI).
+#
+# Kept out of requirements.txt so that training and evaluation runs on
+# Kaggle/Colab do not install a web stack they never use.
+#
+# Install with:  pip install -r requirements.txt -r requirements-app.txt
+
+# >=0.115: current FastAPI line; Pydantic v2 only.
+fastapi>=0.115,<1
+# [standard] brings uvloop + httptools; drop the extra if a platform lacks them.
+uvicorn[standard]>=0.30,<1
+streamlit>=1.40,<2

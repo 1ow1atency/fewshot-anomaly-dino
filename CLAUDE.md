@@ -1,0 +1,85 @@
+# CLAUDE.md — project rules
+
+Project: **Few-Shot Industrial Anomaly Detection using DINOv2 with Cross-Domain
+Generalization.**
+
+These rules apply to every session in this repository, without exception and
+without needing to be restated. When a request conflicts with a rule below,
+stop and say so rather than quietly working around it.
+
+## 1. Honesty of results
+
+- **NEVER fabricate or estimate experimental results.** Not as a placeholder,
+  not as an illustration, not "for now".
+- Every number that appears in the README, the report, the docs, a figure, a
+  table, a commit message, or a chat summary must come from a results file that
+  a script in [scripts/](scripts/) actually produced.
+- Each results file must record, next to its numbers: the config that produced
+  it, the random seed, and the git commit hash of the working tree at run time.
+  A number without that provenance does not get written down.
+- If a number is not yet measured, write `TBD` — never a guess, and never a
+  figure copied from a paper and presented as ours.
+
+## 2. Experimental hygiene
+
+- **Test sets are never used for fitting**, feature adaptation, threshold
+  selection, or hyperparameter tuning. Test data is for measurement only, once.
+- **Few-shot support images are sampled only from the train/good split.** The
+  seed and the chosen file names are written to disk with the run, so the exact
+  support set can be reproduced and audited.
+- Any tuning happens on a validation split carved out of train, or on a
+  different dataset than the one being reported.
+- Cross-domain claims must state plainly which dataset was fitted on and which
+  was evaluated on.
+
+## 3. Reproducibility
+
+- All experiments are **config-driven**: a YAML file in [configs/](configs/) is
+  the single source of truth for a run. No hidden defaults scattered in code,
+  no numbers passed only on the command line.
+- All experiments are **deterministically seeded** via
+  `fsad.utils.seed.set_seed`.
+- Re-running the same config at the same commit must reproduce the same
+  numbers.
+
+## 4. Compute budget
+
+- Code must pass a **CPU smoke test** on a tiny subset (a few images), so the
+  pipeline can be verified without a GPU.
+- Real experiments must run on a **single 16 GB GPU** (Kaggle/Colab T4).
+- Avoid large backbones and full-resolution memory banks unless the cost is
+  justified and the justification is written down. Prefer coreset subsampling,
+  feature downsampling, and smaller ViT variants.
+- Primary platform is the Kaggle notebook image (Python 3.13); code must also
+  run on Google Colab. Do not depend on anything available on only one of them.
+
+## 5. Data and secrets
+
+- **Datasets are never committed.** The dataset location comes from the
+  `DATA_ROOT` environment variable; there is no hardcoded path and no fallback
+  that writes into the repo.
+- **Never read, print, echo, log, or write API keys, tokens, or the contents of
+  `kaggle.json`.** Do not open those files to "check" them. If a credential is
+  needed, say which environment variable is missing and stop.
+- Never commit anything matched by the secrets section of
+  [.gitignore](.gitignore), and never weaken those rules.
+
+## 6. Git
+
+- **Never add `Co-Authored-By` trailers, AI attribution lines, "Generated with"
+  footers, or tool signatures** to commit messages or pull request
+  descriptions. This is enforced by
+  [`includeCoAuthoredBy: false`](.claude/settings.json) and must also be
+  respected when writing messages by hand.
+- **Never change `git user.name` or `git user.email`**, globally or locally.
+- Do not create remotes, push, or force-push without being asked.
+
+## 7. Working style
+
+- **Ask before adding any new heavy dependency** (anything that pulls a large
+  binary wheel, a second deep-learning framework, or a service) **or changing
+  the architecture.** Propose it, wait for an answer.
+- Prefer **small, reviewable changes**, each with a short summary of what
+  changed and why.
+- Code goes in `src/fsad/` where it can be tested. Notebooks stay thin runners
+  with no logic.

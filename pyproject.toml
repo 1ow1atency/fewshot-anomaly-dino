@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fsad"
+version = "0.1.0"
+description = "Few-shot industrial anomaly detection using DINOv2 with cross-domain generalization"
+readme = "README.md"
+requires-python = ">=3.12,<3.15"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ali Ekram" }]
+keywords = [
+    "anomaly-detection",
+    "few-shot-learning",
+    "dinov2",
+    "industrial-inspection",
+    "domain-generalization",
+]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Private :: Do Not Upload",
+]
+
+# Runtime dependencies are declared in requirements.txt so that Kaggle and
+# Colab notebooks can install them with a single `pip install -r`, without
+# `pip install -e .` resolving (and potentially replacing) the CUDA build of
+# torch that those images already ship. Keep the two files in step.
+dependencies = []
+
+[project.optional-dependencies]
+app = ["fastapi", "uvicorn", "streamlit"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["fsad*"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+    "slow: test is too slow for the CPU smoke test",
+    "gpu: test requires a CUDA device",
+]
+filterwarnings = ["error::DeprecationWarning:fsad.*"]

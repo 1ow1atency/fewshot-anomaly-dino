@@ -1,0 +1,110 @@
+# ---------------------------------------------------------------------------
+# Secrets -- never commit. See CLAUDE.md.
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+kaggle.json
+.kaggle/
+*token*
+*secret*
+*credential*
+# ...but these globs also match ordinary source names such as `tokenizer.py`,
+# so tracked source and docs are exempted. A real secret never lives in a .py.
+!**/*token*.py
+!**/*secret*.py
+!**/*credential*.py
+!**/*token*.md
+*.pem
+*.key
+!**/*.key.example
+
+# ---------------------------------------------------------------------------
+# Datasets -- never committed. Location comes from $DATA_ROOT.
+# ---------------------------------------------------------------------------
+# Anchored to the repo root so the `src/fsad/data/` package is not swept up.
+/data/
+/datasets/
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+
+# ---------------------------------------------------------------------------
+# Experiment outputs and tracking
+# ---------------------------------------------------------------------------
+results/*
+!results/README.md
+mlruns/
+mlartifacts/
+checkpoints/
+outputs/
+runs/
+wandb/
+lightning_logs/
+
+# ---------------------------------------------------------------------------
+# Model weights and large binaries
+# ---------------------------------------------------------------------------
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.onnx
+*.bin
+*.h5
+*.npy
+*.npz
+# Tiny committed fixtures for the CPU smoke test are the one exception.
+!tests/fixtures/**
+*.faiss
+*.index
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.installed.cfg
+pip-wheel-metadata/
+
+# Environments
+.venv/
+venv/
+env/
+ENV/
+# `.python-version` IS tracked: it pins the interpreter (3.13.13) to match the
+# Kaggle notebook image, which is part of reproducing a run.
+
+# Tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox/
+.nox/
+.hypothesis/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# ---------------------------------------------------------------------------
+# Editors and OS
+# ---------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
