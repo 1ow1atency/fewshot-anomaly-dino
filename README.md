@@ -23,6 +23,15 @@ docs/            report sources and diagrams
 results/         experiment outputs (gitignored)
 ```
 
+## Background
+
+[docs/literature_review.md](docs/literature_review.md) surveys few-shot and
+zero-shot industrial anomaly detection, states what AnomalyDINO already
+establishes, and proposes candidate research gaps. Every paper there is verified
+against arXiv, a venue page, or the official repository; anything unverified is
+quarantined in its own section. Numbers quoted from papers are kept in a clearly
+labelled table and are **not** results of this project.
+
 ## Setup
 
 Primary platform is the Kaggle notebook image (**Python 3.13**); Google Colab
