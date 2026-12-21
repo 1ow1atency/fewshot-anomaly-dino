@@ -35,6 +35,14 @@ pip install -r requirements.txt -e .
 pytest                       # CPU smoke test
 ```
 
+[constraints-kaggle.txt](constraints-kaggle.txt) records what the Kaggle GPU
+image actually ships. It is a reference, not something to install from. To make
+a local pass real evidence that the code runs on Kaggle, align `torch` with it:
+
+```bash
+pip install torch==2.11.0 torchvision==0.26.0
+```
+
 The demo app stack is separate, so experiment runs do not install a web stack
 they never use:
 

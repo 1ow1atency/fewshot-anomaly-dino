@@ -52,6 +52,13 @@ stop and say so rather than quietly working around it.
   feature downsampling, and smaller ViT variants.
 - Primary platform is the Kaggle notebook image (Python 3.13); code must also
   run on Google Colab. Do not depend on anything available on only one of them.
+- **Local dev must use APIs available in the versions in
+  [constraints-kaggle.txt](constraints-kaggle.txt); these are re-verified in the
+  first Kaggle notebook run.** The local `.venv` deliberately holds Kaggle's
+  `torch` (2.11.0) rather than the newest release, so a local pass is real
+  evidence the code runs on Kaggle. Where a local package is still newer than
+  Kaggle's -- `numpy` especially -- check the API against that file before using
+  it.
 
 ## 5. Data and secrets
 
@@ -68,9 +75,13 @@ stop and say so rather than quietly working around it.
 
 - **Never add `Co-Authored-By` trailers, AI attribution lines, "Generated with"
   footers, or tool signatures** to commit messages or pull request
-  descriptions. This is enforced by
-  [`includeCoAuthoredBy: false`](.claude/settings.json) and must also be
-  respected when writing messages by hand.
+  descriptions. This is enforced by [`attribution`](.claude/settings.json), set
+  to empty `commit`/`pr` strings with `sessionUrl: false`, and must also be
+  respected when writing messages by hand. (`attribution` superseded
+  `includeCoAuthoredBy` in Claude Code v2.0.62; the deprecated key is kept
+  alongside it for clients older than that. The bare `attribution: false` form
+  is deliberately avoided: it needs v2.1.281+, and older clients reject the
+  whole settings file.)
 - **Never change `git user.name` or `git user.email`**, globally or locally.
 - Do not create remotes, push, or force-push without being asked.
 
