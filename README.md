@@ -40,12 +40,9 @@ image actually ships. It is a reference, not something to install from. To make
 a local pass real evidence that the code runs on Kaggle, align `torch` with it:
 
 ```bash
-pip install torch==2.11.0 torchvision==0.26.0 numpy==2.1.3 scipy==1.16.3
+pip install torch==2.11.0 torchvision==0.26.0 numpy==2.1.3 scipy==1.16.3 \
+            scikit-learn==1.6.1
 ```
-
-`scikit-learn` is deliberately left at the current release: the Kaggle image's
-version could not be confirmed from the published release notes, so there is
-nothing trustworthy to pin to yet.
 
 The demo app stack is separate, so experiment runs do not install a web stack
 they never use:

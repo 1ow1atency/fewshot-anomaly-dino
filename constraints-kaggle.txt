@@ -1,28 +1,18 @@
-# Versions preinstalled in the current Kaggle notebook GPU image.
+# Versions preinstalled in the current Kaggle notebook image.
 #
-# Recorded: 2026-12-21
-# Image:    v174 (gcr.io/kaggle-private-byod/python:v174), built 2026-11-17
-# Sources:
+# MEASURED in a Kaggle notebook on 2026-12-21: CPU accelerator, "Pin to original
+# environment". Every version in the MEASURED block below was printed by that
+# run, not inferred. It supersedes an earlier reconstruction from release notes.
+#
+# Image family: v174 (gcr.io/kaggle-private-byod/python:v174), built 2026-11-17
+# Sources for the surrounding facts:
 #   https://github.com/Kaggle/docker-python/releases          (per-image release notes)
 #   https://github.com/Kaggle/docker-python/blob/main/Dockerfile.tmpl
 #   https://github.com/Kaggle/docker-python/blob/main/kaggle_requirements.txt
 #
 # The Kaggle image is now built FROM the Colab base image
 # (us-docker.pkg.dev/colab-images/public/runtime:release-colab-external-images_20261027-060057_RC00),
-# so Kaggle and Colab share an interpreter and most of the GPU stack.
-#
-# HOW THESE WERE DERIVED, AND HOW FAR TO TRUST THEM
-# Kaggle's release notes publish a `pip list --format=freeze` *diff* against the
-# previous image, not an absolute manifest. Each version below was recovered by
-# walking back through the GPU release notes to the most recent release that
-# changed that package. That is exact for anything whose change appears in the
-# GPU series (v166, 2026-02-17 onward); it is weaker for packages that have not
-# changed since the images split per accelerator. Confidence is marked per line.
-#
-# The GPU, CPU and TPU images genuinely differ: the TPU image carries
-# numpy 2.5.5 / scipy 1.18.1 while the GPU image carries numpy 2.1.3 /
-# scipy 1.16.3. Only the GPU image matters for us (Kaggle/Colab T4), so every
-# number here is the GPU image's.
+# so Kaggle and Colab share an interpreter and most of the stack.
 #
 # THIS FILE IS NOT A pip CONSTRAINTS FILE TO INSTALL FROM.
 # It is a written record of the target platform, used to check that our code
@@ -30,47 +20,62 @@
 # CPU-only torch over Kaggle's CUDA build. Version ranges live in
 # requirements.txt and are deliberately not changed to match this file.
 
-# --- interpreter -----------------------------------------------------------
-# CONFIRMED: Dockerfile.tmpl sets PACKAGE_PATH=/usr/local/lib/python3.13/...
-# and the v174 dpkg list shows python3.13==3.13.16-1+noble1.
-python==3.13.16
-
-# --- deep learning (CONFIRMED: changed in GPU v173, 2026-10-30) ------------
-# The +cu130 local version is Kaggle's CUDA build; PyPI's plain 2.11.0 is the
-# same upstream release. Our .venv holds the macOS CPU/MPS build of 2.11.0.
-torch==2.11.0+cu130
-torchvision==0.26.0+cu130
-torchcodec==0.11.0+cu130
-
-# --- numerics --------------------------------------------------------------
-# CONFIRMED: changed in GPU v171, 2026-10-01. Note this is far older than the
-# current PyPI numpy (2.5.5) and is the tightest real constraint we have.
+# === MEASURED (Kaggle CPU image, 2026-12-21) ===============================
+python==3.13.18
+torch==2.11.0+cpu
+torchvision==0.26.0+cpu
 numpy==2.1.3
-# CONFIRMED: changed in GPU v166, 2026-02-17.
 scipy==1.16.3
-# UNCONFIRMED: scikit-learn is listed unpinned in kaggle_requirements.txt, so it
-# is present, but it has not changed in any GPU release note since the images
-# split. The last observed value is 1.6.1, from the final pre-split image
-# (2025-12-18). Because `uv pip install` does not upgrade an already-satisfied
-# bare requirement, it plausibly carried forward unchanged -- but treat 1.6.1 as
-# a lower bound to design against, not a measured fact, until the first Kaggle
-# run prints it.
-scikit-learn==1.6.1  # UNCONFIRMED -- verify in first Kaggle run
+scikit-learn==1.6.1
+opencv-python-headless==4.14.0
+timm==1.0.30
 
-# --- image I/O -------------------------------------------------------------
-# CONFIRMED: changed in GPU v171, 2026-10-01. kaggle_requirements.txt pins
-# opencv below 5 on purpose: OpenCV 5.0 dropped long-standing APIs. Our
-# requirements.txt carries the same <5 cap for the same reason.
-opencv-python-headless==4.14.0.94
-opencv-python==4.14.0.94
+# --- NOT INSTALLED in the Kaggle image (measured: import failed) -----------
+# Both are absent, so they come from our requirements.txt at notebook start and
+# are whatever pip resolves that day. Neither appears in
+# kaggle_requirements.txt nor in any of the 246 published release notes.
+# faiss-cpu  -- not installed
+# mlflow     -- not installed
 
-# --- NOT PRESENT in the Kaggle image -- we install these ourselves ----------
-# Neither appears in kaggle_requirements.txt nor in any release note across all
-# 246 published releases (2020-06-15 to 2026-11-17), so both are installed from
-# our requirements.txt at notebook start and are whatever pip resolves that day.
-# mlflow     -- absent
-# faiss-cpu  -- absent
+# === GPU IMAGE: expected deltas, NOT yet measured ==========================
+# The measurement above was taken on the CPU accelerator. Our real experiments
+# run on a T4, so the GPU image is what finally matters. Its release notes show
+# CUDA builds of the torch stack, and nothing else in the MEASURED block differs
+# between the CPU and GPU release notes:
+#   torch==2.11.0+cu130          (GPU v173, 2026-10-30)
+#   torchvision==0.26.0+cu130    (GPU v173, 2026-10-30)
+#   torchcodec==0.11.0+cu130     (GPU v173, 2026-10-30)
+# Re-verify these on the first GPU run and move them into the MEASURED block.
+#
+# Note the TPU image is a genuine outlier -- it carries numpy 2.5.5 /
+# scipy 1.18.1 -- so do not read TPU release notes as if they described the
+# GPU image.
 
-# --- other packages worth knowing about (CONFIRMED, GPU v173/v174) ---------
-# timm==1.0.30
-# transformers==5.20.2
+# === LOCAL .venv ALIGNMENT =================================================
+# The local macOS venv pins torch 2.11.0, torchvision 0.26.0, numpy 2.1.3,
+# scipy 1.16.3 and scikit-learn 1.6.1 to match the measured versions, using the
+# macOS CPU/MPS builds. opencv-python-headless resolves to 4.14.0.94, whose cv2
+# reports 4.14.0, matching the measured value.
+#
+# OPEN, LOCAL-ONLY DEFECT (macOS), NOT yet resolved -- awaiting a decision.
+# On this machine, calling `faiss` search after `import torch` aborts the
+# interpreter:
+#   OMP: Error #15: Initializing libomp.dylib, but found libomp.dylib
+#   already initialized.
+# torch, faiss-cpu and scikit-learn each ship their own libomp.dylib, and the
+# faiss search path initialises a second copy. Reproduces 15/15 runs.
+#
+# Scope, established by bisecting in a throwaway venv:
+#   - PRE-EXISTING. It reproduces equally on the pre-pin set
+#     (torch 2.16.0 / numpy 2.5.5 / scipy 1.18.1 / scikit-learn 1.10.0) and on
+#     the pinned set, so none of the Kaggle-alignment pins introduced it. It has
+#     been latent since the first install.
+#   - Triggered by faiss search, not by import or by IndexFlatL2.add: tests that
+#     only add vectors pass, which is why it went unnoticed.
+#   - Local only. Kaggle/Colab are Linux with different OpenMP linkage, and
+#     faiss is not installed there until we install it.
+#
+# Do NOT set KMP_DUPLICATE_LIB_OK=TRUE. Its own documentation calls it unsafe
+# and unsupported, and says it "may cause crashes or silently produce incorrect
+# results" -- which rule 1 of CLAUDE.md does not permit for anything that feeds
+# a reported number.
