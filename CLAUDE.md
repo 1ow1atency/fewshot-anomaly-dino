@@ -55,10 +55,11 @@ stop and say so rather than quietly working around it.
 - **Local dev must use APIs available in the versions in
   [constraints-kaggle.txt](constraints-kaggle.txt); these are re-verified in the
   first Kaggle notebook run.** The local `.venv` deliberately holds Kaggle's
-  `torch` (2.11.0) rather than the newest release, so a local pass is real
-  evidence the code runs on Kaggle. Where a local package is still newer than
-  Kaggle's -- `numpy` especially -- check the API against that file before using
-  it.
+  `torch` (2.11.0), `numpy` (2.1.3) and `scipy` (1.16.3) rather than the newest
+  releases, so a local pass is real evidence the code runs on Kaggle.
+  `scikit-learn` is the one knowingly-unaligned package, because the image's
+  version is still unconfirmed; check any sklearn API added after 1.6.1 against
+  that file before relying on it.
 
 ## 5. Data and secrets
 
