@@ -45,10 +45,8 @@ tqdm>=4.66,<5
 matplotlib>=3.9,<4
 
 # --- nearest-neighbour search ----------------------------------------------
-# >=1.13 is the floor that matters: 1.13.0 was the first release with abi3
-# wheels, so it is the first version installable on Python 3.13 without
-# building from source.
-faiss-cpu>=1.13,<2
+# Deliberately none. faiss-cpu was removed; nearest-neighbour search is
+# implemented in PyTorch instead. See docs/decisions.md (2026-12-21).
 
 # --- testing ---------------------------------------------------------------
 pytest>=8.0,<10

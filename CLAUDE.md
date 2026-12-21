@@ -58,8 +58,7 @@ stop and say so rather than quietly working around it.
   `torch` (2.11.0), `numpy` (2.1.3), `scipy` (1.16.3) and
   `scikit-learn` (1.6.1) rather than the newest releases, so a local pass is
   real evidence the code runs on Kaggle. All five are measured values, not
-  guesses. That file also records an open, local-only OpenMP defect between
-  `torch` and `faiss` on macOS; read it before writing code that calls faiss.
+  guesses.
 
 ## 5. Data and secrets
 
@@ -88,6 +87,16 @@ stop and say so rather than quietly working around it.
 
 ## 7. Working style
 
+- **Nearest-neighbour search is implemented in PyTorch, not faiss.** `faiss-cpu`
+  was removed after it was found to abort the interpreter on macOS when used
+  alongside `torch` (duplicate OpenMP runtimes). Any implementation must be
+  exact, must chunk both queries and the memory bank to bound peak memory, and
+  must be tested against `sklearn.neighbors.NearestNeighbors` for identical
+  results. Reasoning and the full obligation list:
+  [docs/decisions.md](docs/decisions.md).
+- **Record decisions that shape the project** in
+  [docs/decisions.md](docs/decisions.md): what was decided, what forced it, and
+  what it commits us to.
 - **Ask before adding any new heavy dependency** (anything that pulls a large
   binary wheel, a second deep-learning framework, or a service) **or changing
   the architecture.** Propose it, wait for an answer.
