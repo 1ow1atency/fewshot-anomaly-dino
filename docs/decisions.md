@@ -12,8 +12,8 @@ principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
 built on it without a decision. ADR-001 to ADR-012 are Decided; where one was
-first drafted as a proposal, its status line says so. **As of 2026-12-22 every
-entry is Decided.**
+first drafted as a proposal, its status line says so. **ADR-013 and ADR-014 are
+Proposed.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -33,6 +33,139 @@ run or reported, the constraint is repeated in
 | ADR-010 | Pixel metrics are computed at native ground-truth resolution | **Decided** |
 | ADR-011 | How a seed becomes a support set | **Decided** |
 | ADR-012 | Committed manifests; dirty-tree output never backs a reported result | **Decided** |
+| ADR-013 | Backbone weights: sources, pins and licences | Proposed |
+| ADR-014 | Patch-kNN conventions and deliberate deviations from AnomalyDINO / PatchCore | Proposed |
+
+---
+
+## ADR-014 — Patch-kNN conventions and deliberate deviations from AnomalyDINO / PatchCore
+
+**Status: Proposed by Claude, 2026-12-22. Awaiting the author's decision.**
+Implemented in PR for issue #5. Nothing has been run on real data.
+
+**Context.** The detector follows AnomalyDINO and the WideResNet features follow
+PatchCore, and every convention taken from them is cited with file:line, at
+pinned commits, in the module that implements it:
+
+- AnomalyDINO `dd35b0f1f6ff6146d196fe4efd3457a58ebcb1e0`:
+  [`fsad.models.patch_knn`](../src/fsad/models/patch_knn.py) and
+  [`fsad.features.masking`](../src/fsad/features/masking.py).
+- PatchCore `fcaa92f124fb1ad74a7acf56726decd4b27cbcad`:
+  [`fsad.features.patchcore`](../src/fsad/features/patchcore.py) and
+  [`fsad.features.backbones`](../src/fsad/features/backbones.py).
+
+A few places differ on purpose, or the right choice is not settled by either
+codebase. They are listed here so they can be decided, and quoted correctly
+whenever our numbers are set beside published ones.
+
+**Proposed decisions.**
+
+1. **No rotation augmentation.** AnomalyDINO's *default* preprocessing,
+   `agnostic`, augments every reference image with 8 rotations
+   (`run_anomalydino.py:23`; `src/utils.py:35-43,164-165`;
+   `src/detection.py:92-95`), and its README headline numbers use it
+   (`README.md:51-57,90`). The research plan has no rotation factor, so ours
+   corresponds to AnomalyDINO's `masking_only` setting, not its headline one.
+   Any comparison with their published numbers must say so.
+2. **What "masking on" means.** The plan's reference configuration says
+   "masking on". AnomalyDINO applies masking per category: on MVTec only to
+   capsule, hazelnut, pill, screw and toothbrush (`src/utils.py:129-144`), and on
+   VisA to all categories (`:188-191`). These come from its label-free "masking
+   test" on reference images. Masking a texture category throws away most of the
+   image. **Proposed:** "masking on" means AnomalyDINO's per-category table;
+   "masking off" means no category is masked. The current code takes
+   `detector.masking` per run, so a sweep sets it per category.
+3. **One detector per backbone family, not one shared detector.** DINOv2 uses
+   AnomalyDINO's scoring (cosine distance, k = 1, mean of the top 1% of patch
+   distances, sigma 4). WideResNet-50 uses PatchCore's (squared L2, k = 1, maximum
+   patch score). This keeps each baseline faithful. The cost is that RQ1c's
+   "ViT vs CNN" contrast then varies the scoring as well as the backbone.
+   **Alternative:** hold the AnomalyDINO detector fixed for both, which isolates
+   the backbone but makes the WRN baseline non-standard. This needs the author's
+   call.
+4. **WideResNet input: smaller edge 256, no centre crop.** PatchCore resizes to
+   256 and crops 224 (`datasets/mvtec.py:74-79`). The crop discards the border,
+   so maps cannot be restored to native resolution (ADR-010). Resizing to 256
+   keeps PatchCore's feature scale and covers the whole image.
+5. **No coreset subsampling of the WRN memory bank.** PatchCore subsamples with
+   an approximate greedy coreset, 10% or 1% (`sample_training.sh:10,22`). A
+   few-shot bank is small, and a coreset over it would be confounded with the
+   support-selection study (RQ2), which compares coreset *selection of support
+   images*.
+6. **Patch-grid fitting.** We resize both sides to the nearest multiple of the
+   patch size (`fsad.data.preprocess`). AnomalyDINO resizes the smaller edge and
+   crops the remainder of the other side to a multiple of 14
+   (`src/backbones.py:116-121`), then stretches the cropped grid back over the
+   full image (`src/utils.py:56`). For MVTec at 448 and 672 (square, multiples
+   of 14) the two are identical. For non-square images (VisA) ours keeps the
+   map aligned to the image, at the cost of an aspect change of at most half a
+   patch.
+7. **Smoothing for WRN at native resolution.** sigma = 4 native pixels.
+   PatchCore applies sigma 4 to its 224-pixel map (`common.py:186-208`), which is
+   a wider kernel in native pixels.
+8. **Deterministic PCA for masking.** `svd_solver="full"` instead of
+   AnomalyDINO's unseeded `"randomized"` (`src/backbones.py:164`); see
+   `fsad.features.masking`.
+9. **float16 feature cache** (plan §5.4). Distances are computed on
+   float16-rounded features upcast to float32. Masks are computed from the
+   float32 features before the cast.
+
+**Not verified.** AnomalyDINO decodes images with OpenCV
+(`cv2.imread(..., IMREAD_COLOR)`, then BGR to RGB, `src/detection.py:89,150`);
+we decode with PIL. For PNG (MVTec) decoding is lossless, so the pixels are
+identical. For JPEG (VisA) the two libraries' decoders may differ by a level or
+so on some pixels. This has not been measured.
+
+**Commits us to.** Every results JSON embeds its full config, so whichever
+choice is made for items 2 and 3 is recorded per run. Changing any item after a
+result is reported requires a new ADR.
+
+---
+
+## ADR-013 — Backbone weights: sources, pins and licences
+
+**Status: Proposed by Claude, 2026-12-22** (the licence facts are recorded from
+the sources below; the pinning is a proposal).
+
+| Backbone | Weights | Source | SHA-256 (measured 2026-12-22) | Licence |
+|---|---|---|---|---|
+| DINOv2 ViT-S/14 | LVD-142M, `dinov2_vits14_pretrain.pth`, 88,283,115 B | `dl.fbaipublicfiles.com/dinov2/...` via `torch.hub` | `b938bf1b…f60cd9` | **Apache-2.0** |
+| DINOv2 ViT-B/14 | LVD-142M, `dinov2_vitb14_pretrain.pth`, 346,378,731 B | as above | `0b8b82f8…fad8c73` | **Apache-2.0** |
+| WideResNet-50-2 | ImageNet-1k, torchvision `IMAGENET1K_V1`, `wide_resnet50_2-95faca4d.pth`, 138,223,492 B | `download.pytorch.org/models/...` | `95faca4d…10950b8` | see below |
+
+Full hashes are in [`fsad.features.backbones.WEIGHTS`](../src/fsad/features/backbones.py).
+
+**DINOv2.** "DINOv2 code and model weights are released under the Apache
+License 2.0" (facebookresearch/dinov2 `README.md:660` at commit `7764ea0`). The
+same README places other weights under the *FAIR Noncommercial Research
+License*: XRay-DINO (`:160`) and Cell-DINO (`:757`). We do not use those.
+
+**WideResNet-50-2.** torchvision's code is BSD-3-Clause. On weights, torchvision
+says only: "The pre-trained models provided in this library may have their own
+licenses or terms and conditions derived from the dataset used for training. It
+is your responsibility to determine whether you have permission to use the
+models for your use case." (torchvision 0.26.0 package metadata, "Pre-trained
+Model License"). These weights were trained on ImageNet-1k, whose terms of
+access limit the database to non-commercial research and education. That text
+was not re-fetched in this phase; check image-net.org before any commercial use.
+Our use, research plus a free non-commercial demo (README licence section), is
+within that.
+
+**Proposed decisions.**
+
+- **Pin the code.** DINOv2 is loaded from `torch.hub` at commit
+  `7764ea0f912e53c92e82eb78a2a1631e92725fc8`, not `main` as AnomalyDINO does
+  (`src/backbones.py:100`), so upstream changes cannot alter a run.
+  `skip_validation=True` is needed because torch.hub's fork check only accepts
+  branch and tag names.
+- **Verify the weights.** After loading, the file in the torch hub cache is
+  hashed and compared with the table above. A mismatch raises `WeightsError`.
+  The hash is recorded in the feature-cache fingerprint and in every results
+  file.
+- **Never commit or ship weights.** They download at run time into the torch hub
+  cache, outside the repository. `*.pth`/`*.pt` are already git-ignored. No
+  weights go into a Docker image. The demo downloads them at start-up, as it
+  does no dataset images.
 
 ---
 
