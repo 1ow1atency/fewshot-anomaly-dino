@@ -25,6 +25,9 @@ where ``h`` is a stable 64-bit hash. Mixing in the dataset and category keeps
 draws independent *across* categories while leaving them shared across
 strategies; ``k`` is deliberately not mixed in. See ADR-011.
 
+Manifests are committed to git (ADR-012) and hold only relative file names and
+metadata, never image data; the schema is closed and checked before writing.
+
 The permutation is built from the raw PCG64 bitstream, not from
 ``Generator.permutation``. NumPy's stability policy (NEP 19) guarantees the
 bitstream, but not the algorithms behind ``Generator`` methods, which may change
@@ -62,6 +65,7 @@ from fsad.utils.provenance import (
 )
 
 __all__ = [
+    "MANIFEST_FIELDS",
     "MANIFEST_SCHEMA_VERSION",
     "SEEDS",
     "ManifestConflictError",
@@ -81,6 +85,21 @@ __all__ = [
 SEEDS: tuple[int, ...] = tuple(range(1000, 1030))
 
 MANIFEST_SCHEMA_VERSION = 1
+
+#: Every key a manifest has -- no more, no fewer. Manifests are committed to git
+#: (ADR-012), so they hold file names and metadata only, never image data;
+#: :func:`_validate_manifest` enforces this before anything is written.
+MANIFEST_FIELDS: frozenset[str] = frozenset({
+    "schema_version", "dataset", "category", "k", "strategy", "seed",
+    "support_files", "support_order", "support_sha256", "pool_size",
+    "pool_sha256", "backbone", "resolution", "masking", "config_path",
+    "config_sha256", "git_commit", "git_dirty", "numpy_version", "seed_scheme",
+    "created_utc",
+})
+
+#: Backstop against anything bulky (an encoded image, a feature vector) being
+#: smuggled into a string field. Real values are paths, hashes and short labels.
+_MAX_MANIFEST_STRING = 1024
 
 _SEED_SCHEME = (
     "candidate order: argsort of PCG64(SeedSequence([seed, h(dataset), "
@@ -220,6 +239,43 @@ def _files_sha256(relpaths: Sequence[str]) -> str:
     return sha256_text("\n".join(sorted(relpaths)))
 
 
+def _validate_manifest(manifest: Mapping[str, Any]) -> None:
+    """Refuse a manifest that holds anything but file names and metadata.
+
+    Manifests are committed to a public repository (ADR-012). Image data must
+    never reach one -- MVTec AD is CC BY-NC-SA and is not redistributed here --
+    so the schema is closed: exactly :data:`MANIFEST_FIELDS`, and every value a
+    JSON scalar or a list of short strings.
+    """
+    keys = set(manifest)
+    if keys != MANIFEST_FIELDS:
+        raise ManifestError(
+            f"manifest fields differ from the schema: unexpected "
+            f"{sorted(keys - MANIFEST_FIELDS)}, missing {sorted(MANIFEST_FIELDS - keys)}"
+        )
+
+    def check_str(key: str, value: str) -> None:
+        if len(value) > _MAX_MANIFEST_STRING:
+            raise ManifestError(
+                f"manifest field {key!r} holds a {len(value)}-character string; "
+                "manifests carry file names and metadata only, never image data"
+            )
+
+    for key, value in manifest.items():
+        if value is None or isinstance(value, (bool, int)):
+            continue
+        if isinstance(value, str):
+            check_str(key, value)
+        elif isinstance(value, list) and all(isinstance(v, str) for v in value):
+            for v in value:
+                check_str(key, v)
+        else:
+            raise ManifestError(
+                f"manifest field {key!r} has type {type(value).__name__}; only "
+                "null, bool, int, str and lists of str are allowed"
+            )
+
+
 def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
     """Write atomically; refuse to replace a manifest that records another support."""
     if path.exists():
@@ -354,6 +410,7 @@ def draw_support(
     }
 
     path = manifest_path(manifest_root, dataset, category, k, strategy.name, seed)
+    _validate_manifest(manifest)
     _write_manifest(path, manifest)
 
     return SupportDraw(

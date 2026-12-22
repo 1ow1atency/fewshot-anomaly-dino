@@ -36,6 +36,10 @@ kaggle.json
 # ---------------------------------------------------------------------------
 results/*
 !results/README.md
+# Support manifests are tracked: every reported result must be traceable to the
+# exact support images it used (ADR-012). They hold file names and metadata
+# only, never image data. Everything else under results/ stays ignored.
+!results/manifests/
 mlruns/
 mlartifacts/
 checkpoints/

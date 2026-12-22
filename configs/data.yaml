@@ -38,6 +38,6 @@ sampling:
   # strategies (common random numbers). Derivation: ADR-011.
   seed_start: 1000
   seed_count: 30
-  # Relative to the repository root. results/ is git-ignored except for what is
-  # deliberately committed.
+  # Relative to the repository root. Tracked by git, unlike the rest of results/:
+  # the manifests behind any reported result must be committed (ADR-012).
   manifest_root: results/manifests

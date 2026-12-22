@@ -6,6 +6,8 @@ import hashlib
 import json
 import random
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +17,7 @@ import yaml
 from fsad.data.mvtec import MVTecAD
 from fsad.data.samples import Sample
 from fsad.data.sampling import (
+    MANIFEST_FIELDS,
     MANIFEST_SCHEMA_VERSION,
     SEEDS,
     ManifestConflictError,
@@ -329,3 +332,64 @@ def test_no_temporary_files_left_behind(readers, tmp_path):
 def test_random_strategy_protocol():
     assert isinstance(RandomStrategy(), SupportStrategy)
     assert RandomStrategy.name == "random" and not RandomStrategy.requires_features
+
+
+# ------------------------------------- manifests are committed (ADR-012)
+
+def test_manifest_schema_is_closed(readers, tmp_path):
+    m = draw_support(readers["mvtec"], "bottle", 2, 1000, manifest_root=tmp_path).manifest
+    assert set(m) == MANIFEST_FIELDS
+    assert PLAN_MANIFEST_FIELDS <= MANIFEST_FIELDS
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"image": "iVBORw0KGgo="},                   # an extra field
+        {"backbone": b"\x89PNG"},                    # bytes
+        {"backbone": "A" * 5000},                    # an encoded image in a string
+        {"support_files": ["a.png", "B" * 5000]},    # ... or in a list entry
+        {"support_files": [[0, 1], [2, 3]]},         # nested data
+        {"resolution": np.zeros((4, 4))},            # an array
+        {"masking": {"pixels": [1, 2]}},             # a mapping
+    ],
+)
+def test_manifest_refuses_anything_but_names_and_metadata(readers, tmp_path, change, monkeypatch):
+    import fsad.data.sampling as sampling
+
+    real = sampling._validate_manifest
+
+    def tamper_then_validate(manifest):
+        manifest.update(change)
+        real(manifest)
+
+    monkeypatch.setattr(sampling, "_validate_manifest", tamper_then_validate)
+    with pytest.raises(ManifestError):
+        draw_support(readers["mvtec"], "bottle", 1, 1000, manifest_root=tmp_path)
+    assert not (tmp_path / "mvtec_ad").exists()
+
+
+def test_missing_manifest_field_is_refused():
+    from fsad.data.sampling import _validate_manifest
+
+    manifest = {key: None for key in MANIFEST_FIELDS}
+    _validate_manifest(manifest)
+    del manifest["git_commit"]
+    with pytest.raises(ManifestError, match="missing"):
+        _validate_manifest(manifest)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not available")
+def test_manifests_are_tracked_and_other_results_ignored():
+    def ignored(rel: str) -> bool:
+        # check-ignore needs no file on disk; exit 0 = ignored, 1 = not ignored.
+        code = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", rel], cwd=repo_root()
+        ).returncode
+        assert code in (0, 1)
+        return code == 0
+
+    assert not ignored("results/manifests/mvtec_ad/bottle/k1_random_seed1000.json")
+    assert not ignored("results/README.md")
+    assert ignored("results/metrics.json")
+    assert ignored("results/features/bottle.npy")
