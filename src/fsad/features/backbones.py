@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import torch
 
@@ -42,6 +42,7 @@ from fsad.utils.provenance import sha256_file
 
 __all__ = [
     "BACKBONES",
+    "DINOV2_FEATURE_DIMS",
     "DINOV2_HUB_COMMIT",
     "DINOV2_HUB_REPO",
     "WEIGHTS",
@@ -50,6 +51,8 @@ __all__ = [
     "WeightsError",
     "WeightsInfo",
     "WideResNetExtractor",
+    "expected_feature_dim",
+    "expected_patch_stride",
     "load_extractor",
 ]
 
@@ -97,6 +100,37 @@ WEIGHTS: dict[str, WeightsInfo] = {
 }
 
 BACKBONES: tuple[str, ...] = tuple(WEIGHTS)
+
+#: Patch-token width of each DINOv2 model (``embed_dim``): 384 for ViT-S/14 and
+#: 768 for ViT-B/14 (DINOv2 hub ``vision_transformer.py``, ``vit_small`` and
+#: ``vit_base``). Used to size feature caches without loading a model; a loaded
+#: pretrained model is checked against it.
+DINOV2_FEATURE_DIMS: dict[str, int] = {"dinov2_vits14": 384, "dinov2_vitb14": 768}
+
+
+def expected_feature_dim(name: str, options: Mapping[str, Any] | None = None) -> int:
+    """The feature width a backbone will produce, without loading it."""
+    if name in DINOV2_FEATURE_DIMS:
+        return DINOV2_FEATURE_DIMS[name]
+    if name == "wide_resnet50_2":
+        return int((options or {})["target_embed_dimension"])
+    raise ValueError(f"unknown backbone {name!r}")
+
+
+def _wrn_stride(layers: Sequence[str]) -> int:
+    """Grid stride of the first extracted WideResNet layer (layer2: 8)."""
+    return 2 ** (_WRN_LAYERS.index(layers[0]) + 2)
+
+
+def expected_patch_stride(name: str, options: Mapping[str, Any] | None = None) -> int:
+    """Input pixels per feature-grid cell, without loading the backbone: the
+    ViT patch size for DINOv2 (14), the first layer's stride for WideResNet.
+    This can be smaller than the preprocessing ``patch_multiple``."""
+    if name in DINOV2_FEATURE_DIMS:
+        return 14
+    if name == "wide_resnet50_2":
+        return _wrn_stride(list((options or {})["layers"]))
+    raise ValueError(f"unknown backbone {name!r}")
 
 _WRN_LAYERS = ("layer1", "layer2", "layer3", "layer4")
 
@@ -166,7 +200,13 @@ class DINOv2Extractor(FeatureExtractor):
             f"{DINOV2_HUB_REPO}:{DINOV2_HUB_COMMIT}", name,
             pretrained=pretrained, trust_repo=True, skip_validation=True,
         )
-        return cls(name, model, _verify_weights(name) if pretrained else None)
+        extractor = cls(name, model, _verify_weights(name) if pretrained else None)
+        if pretrained and extractor.feature_dim != DINOV2_FEATURE_DIMS[name]:
+            raise WeightsError(
+                f"{name} produced {extractor.feature_dim}-d tokens, expected "
+                f"{DINOV2_FEATURE_DIMS[name]} (DINOV2_FEATURE_DIMS)"
+            )
+        return extractor
 
     @torch.inference_mode()
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -199,7 +239,7 @@ class WideResNetExtractor(FeatureExtractor):
         self.pretrain_embed_dimension = pretrain_embed_dimension
         self.target_embed_dimension = target_embed_dimension
         # Grid stride is that of the first extracted layer (layer2: 8).
-        self.patch_multiple = 2 ** (_WRN_LAYERS.index(layers[0]) + 2)
+        self.patch_multiple = _wrn_stride(layers)
         self.feature_dim = target_embed_dimension
         self.weights_sha256 = weights_sha256
 

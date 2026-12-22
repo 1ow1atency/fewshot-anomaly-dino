@@ -81,7 +81,8 @@ __all__ = [
     "run_fewshot",
 ]
 
-#: 3: adds ``sweep`` (null outside a sweep).
+#: 3: adds ``sweep`` (null outside a sweep) and ``environment.gpu`` /
+#: ``environment.torch_cuda``.
 RESULTS_SCHEMA_VERSION = 3
 
 
@@ -512,7 +513,10 @@ def execute_run(
         "latency": latency,
         "memory": peak[0].as_dict(),
         "environment": {
-            "device": str(device), "torch": torch.__version__, "numpy": np.__version__,
+            "device": str(device),
+            "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+            "torch_cuda": torch.version.cuda,
+            "torch": torch.__version__, "numpy": np.__version__,
             "python": sys.version.split()[0], "platform": platform.platform(),
         },
         "created_utc": utc_now_iso(),
