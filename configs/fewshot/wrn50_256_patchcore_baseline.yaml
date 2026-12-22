@@ -22,6 +22,12 @@ run:
   seed: 1000                # one of 1000..1029 (research plan 2.6, ADR-011)
   device: auto              # auto = cuda if available, else cpu; the result records which
 
+support:
+  # random: the seeded draw of ADR-011, for every purpose. anomalydino_slice:
+  # AnomalyDINO's sorted-file slice, allowed only for purpose sanity_check
+  # (ADR-011 amendment; src/fsad/data/sampling.py).
+  strategy: random
+
 data_config: configs/data.yaml    # dataset locations, split file, manifest_root
 eval_config: configs/eval.yaml    # pixel-metric resolution (ADR-010), AUPRO limit, profiling
 

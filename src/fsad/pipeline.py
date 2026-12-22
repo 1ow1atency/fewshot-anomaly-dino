@@ -18,10 +18,16 @@ declared exploratory, so it can never back a reported number.
 
 Labels a run carries (all from the config, all written to the results file):
 
-- ``purpose``: one of :data:`PURPOSES`. Only ``experiment`` runs are cells of
-  the research plan. ``baseline`` is the PatchCore-faithful WideResNet
-  reference, ``sanity_check`` the reproduction of AnomalyDINO's published
-  setting, and ``precision_check`` the float32 counterpart of a float16 run.
+- ``purpose``: one of :data:`~fsad.utils.purpose.PURPOSES`. Only
+  ``experiment`` runs are cells of the research plan. ``baseline`` is the
+  PatchCore-faithful WideResNet reference, ``sanity_check`` the reproduction of
+  AnomalyDINO's published setting, and ``precision_check`` the float32
+  counterpart of a float16 run.
+- ``support.strategy``: how the support is chosen
+  (``fsad.data.sampling.SUPPORT_STRATEGIES``). ``random`` is the seeded draw of
+  ADR-011. ``anomalydino_slice`` is AnomalyDINO's sorted-file slice, with
+  ``run.seed`` as their run index; it is refused unless ``purpose`` is
+  ``sanity_check`` (ADR-011 amendment).
 - ``detector.convention``: the scoring convention, checked against the
   detector fields (``fsad.models.patch_knn.CONVENTIONS``).
 - ``detector.masking`` and ``augmentation.rotation``: policies, resolved per
@@ -48,7 +54,7 @@ import yaml
 from fsad.data.mvtec import MVTecAD
 from fsad.data.preprocess import PreprocessConfig, load_mask, preprocess
 from fsad.data.samples import ANOMALOUS
-from fsad.data.sampling import RunContext, draw_support
+from fsad.data.sampling import RunContext, draw_support, make_strategy
 from fsad.data.visa import VisA
 from fsad.eval.metrics import aupro, image_auroc, pixel_auroc
 from fsad.eval.profiling import MemoryStats, measure_latency, track_peak_memory
@@ -59,14 +65,12 @@ from fsad.features.masking import MaskingConfig, dinov2_foreground_mask
 from fsad.features.policy import resolve_masking, resolve_rotation
 from fsad.models.patch_knn import DetectorConfig, PatchKNNDetector, check_convention
 from fsad.utils.provenance import repo_root, run_provenance, sha256_file, utc_now_iso
+from fsad.utils.purpose import PURPOSES, validate_purpose
 from fsad.utils.seed import set_seed
 
 __all__ = ["PURPOSES", "RESULTS_SCHEMA_VERSION", "ResultsExistError", "run_fewshot"]
 
 RESULTS_SCHEMA_VERSION = 2
-
-#: What a run is for (the config's ``purpose``); see the module docstring.
-PURPOSES: tuple[str, ...] = ("experiment", "baseline", "sanity_check", "precision_check")
 
 
 class ResultsExistError(FileExistsError):
@@ -121,9 +125,7 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
     config_path = _resolve(config_path)
     cfg = _load_yaml(config_path)
     run, feat_cfg, out_cfg = cfg["run"], cfg["features"], cfg["output"]
-    purpose = cfg["purpose"]
-    if purpose not in PURPOSES:
-        raise ValueError(f"purpose must be one of {PURPOSES}, got {purpose!r}")
+    purpose = validate_purpose(cfg["purpose"])
     data_cfg_path = _resolve(cfg["data_config"])
     eval_cfg_path = _resolve(cfg["eval_config"])
     data_cfg = _load_yaml(data_cfg_path)["data"]
@@ -141,6 +143,8 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
 
     dataset, category = run["dataset"], run["category"]
     k, seed = int(run["k"]), int(run["seed"])
+    # Refused here, before anything is read or written, if the purpose forbids it.
+    strategy = make_strategy(cfg["support"]["strategy"], purpose=purpose, seed=seed)
     set_seed(seed)
     device = _device(run["device"])
 
@@ -169,6 +173,7 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
     draw = draw_support(
         reader, category, k, seed,
         manifest_root=_resolve(sampling_cfg["manifest_root"]),
+        strategy=strategy,
         context=RunContext(backbone=backbone, resolution=preprocess_cfg.size,
                            masking=detector_cfg.masking, config_path=config_path),
         exploratory=exploratory,

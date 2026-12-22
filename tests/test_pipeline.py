@@ -21,6 +21,7 @@ import torch
 import yaml
 
 from fsad.data.preprocess import PreprocessConfig
+from fsad.data.sampling import SUPPORT_STRATEGIES, make_strategy
 from fsad.features.augment import ANOMALYDINO_ANGLES
 from fsad.features.policy import resolve_masking, resolve_rotation
 from fsad.models.patch_knn import DetectorConfig, check_convention
@@ -184,15 +185,23 @@ def test_anomalydino_default_rotates_support_views(env, monkeypatch):
     assert a["memory_bank_patches"] == 2 * 8 * 2 * 2          # images x views x (2x2 grid at 28 px)
     assert a["feature_cache"]["dtype"] == "float32"
     assert all(f.startswith("bottle/train/good/") for f in a["support_files"])
+    # AnomalyDINO's slice: run 0 at k=2 is the first two file names (src/detection.py:76).
+    assert a["strategy"] == "anomalydino_slice" and a["seed"] == 0
+    assert a["support_files"] == ["bottle/train/good/000.png", "bottle/train/good/001.png"]
     entries = sorted(Path(sv["directory"]).glob("*.json"))
     relpaths = {json.loads(e.read_text()).get("relpath") for e in entries} - {None}
     assert relpaths == set(a["support_files"])                 # only the drawn train/good images
 
-    # Another seed reuses whatever entries it shares, and extracts only new images.
-    b = json.loads(run_fewshot(_run_config(env, "anomalydino_default.yaml", k=2, seed=1001),
+    # Run 1 is the next slice: two new images, extracted; nothing shared with run 0.
+    b = json.loads(run_fewshot(_run_config(env, "anomalydino_default.yaml", k=2, seed=1),
                                exploratory=True).read_text())
-    shared = set(a["support_files"]) & set(b["support_files"])
-    assert b["support_views"]["images_built_this_run"] == 2 - len(shared)
+    assert b["support_files"] == ["bottle/train/good/002.png", "bottle/train/good/003.png"]
+    assert b["support_views"]["images_built_this_run"] == 2
+    # k=1, run 2 is image 2 again: its views are already cached.
+    c = json.loads(run_fewshot(_run_config(env, "anomalydino_default.yaml", k=1, seed=2),
+                               exploratory=True).read_text())
+    assert c["support_files"] == ["bottle/train/good/002.png"]
+    assert c["support_views"]["images_built_this_run"] == 0
 
 
 def test_patchcore_baseline_runs_and_is_labelled(env):
@@ -208,6 +217,35 @@ def test_convention_contradiction_refused_before_anything_is_written(env):
     with pytest.raises(ValueError, match="contradicts"):
         run_fewshot(cfg_path, exploratory=True)
     assert not (env["tmp"] / "manifests").exists() and not (env["tmp"] / "features").exists()
+
+
+@pytest.mark.parametrize(("base", "purpose"), [
+    ("dinov2_vits14_448.yaml", "experiment"),
+    ("wrn50_256.yaml", "experiment"),
+    ("wrn50_256_patchcore_baseline.yaml", "baseline"),
+    ("dinov2_vits14_448_float32.yaml", "precision_check"),
+    ("anomalydino_default.yaml", "experiment"),   # the sanity config relabelled
+])
+def test_slice_selection_refused_unless_sanity_check(env, base, purpose):
+    """ADR-011 amendment: only sanity_check configs may use AnomalyDINO's slice."""
+    cfg_path = _run_config(env, base, seed=0)
+    cfg = yaml.safe_load(cfg_path.read_text())
+    cfg["support"]["strategy"] = "anomalydino_slice"
+    cfg["purpose"] = purpose
+    _write(cfg_path, cfg)
+    with pytest.raises(ValueError, match="only for purpose 'sanity_check'"):
+        run_fewshot(cfg_path, exploratory=True)
+    for d in ("manifests", "features", "runs"):
+        assert not (env["tmp"] / d).exists()
+
+
+def test_unknown_support_strategy_refused(env):
+    cfg_path = _run_config(env, "wrn50_256.yaml")
+    cfg = yaml.safe_load(cfg_path.read_text())
+    cfg["support"]["strategy"] = "first_k"
+    _write(cfg_path, cfg)
+    with pytest.raises(ValueError, match="support.strategy"):
+        run_fewshot(cfg_path, exploratory=True)
 
 
 def test_unknown_purpose_refused(env):
@@ -234,6 +272,7 @@ SHIPPED = {
     "wrn50_256.yaml": "experiment",
     "wrn50_256_patchcore_baseline.yaml": "baseline",
     "anomalydino_default.yaml": "sanity_check",
+    "anomalydino_default_672.yaml": "sanity_check",
     "dinov2_vits14_448_float32.yaml": "precision_check",
 }
 
@@ -254,6 +293,10 @@ def test_shipped_configs_parse_and_are_consistent(name):
     assert cfg["purpose"] == SHIPPED[name] and cfg["features"]["pretrained"] is True
     assert cfg["features"]["cache_dtype"] in ("float16", "float32")
     PreprocessConfig.from_mapping(cfg["features"]["preprocess"])
+    assert cfg["support"]["strategy"] in SUPPORT_STRATEGIES
+    make_strategy(cfg["support"]["strategy"], purpose=cfg["purpose"], seed=cfg["run"]["seed"])
+    # The slice is AnomalyDINO's; only sanity checks use it (ADR-011 amendment).
+    assert (cfg["support"]["strategy"] == "anomalydino_slice") == (cfg["purpose"] == "sanity_check")
     for ds, cats in (("mvtec_ad", ["bottle", "screw", "hazelnut"]), ("visa", ["candle", "pcb4"])):
         for cat in cats:
             m = resolve_masking(cfg["detector"]["masking"], ds, cat)
@@ -310,12 +353,23 @@ def test_float32_config_differs_from_the_reference_only_in_cache_dtype():
     assert _without(ref, "purpose", "features.cache_dtype") == _without(f32, "purpose", "features.cache_dtype")
 
 
-def test_anomalydino_default_is_their_default_setting():
-    """run_anomalydino.py defaults: dinov2_vits14 (:19), agnostic (:23), 448 (:25), L2_normalized (:31), k 1 (:33)."""
+def test_anomalydino_default_is_their_published_setting():
+    """The 'AnomalyDINO-S (448)' rows of their Table 2 (arXiv 2405.14529v3): ViT-S/14 at 448,
+    'agnostic' (sec. 3.2, sec. 4 Defaults; run_anomalydino.py:19,23,25), L2_normalized (:31),
+    k 1 (:33), reference images the first/second/third k train samples (footnote 4;
+    src/detection.py:76)."""
     cfg, ref = _shipped("anomalydino_default.yaml"), _shipped("dinov2_vits14_448.yaml")
     assert cfg["features"]["backbone"] == "dinov2_vits14" and cfg["features"]["preprocess"]["size"] == 448
     assert cfg["detector"]["masking"] == "anomalydino_table" and cfg["detector"]["convention"] == "anomalydino"
     assert cfg["augmentation"] == {"rotation": "agnostic", "angles": list(ANOMALYDINO_ANGLES)}
-    assert cfg["run"]["dataset"] == "mvtec"
-    assert _without(cfg, "purpose", "augmentation.rotation", "features.cache_dtype") == \
-        _without(ref, "purpose", "augmentation.rotation", "features.cache_dtype")
+    assert cfg["run"]["dataset"] == "mvtec" and cfg["run"]["seed"] == 0 and cfg["run"]["k"] == 1
+    assert cfg["support"] == {"strategy": "anomalydino_slice"}
+    differ = ("purpose", "augmentation.rotation", "features.cache_dtype", "support.strategy", "run.seed")
+    assert _without(cfg, *differ) == _without(ref, *differ)
+
+
+def test_anomalydino_672_differs_from_448_only_in_resolution():
+    """Their Table 2 reports AnomalyDINO-S at 448 and at 672; nothing else changes."""
+    c448, c672 = _shipped("anomalydino_default.yaml"), _shipped("anomalydino_default_672.yaml")
+    assert (c448["features"]["preprocess"]["size"], c672["features"]["preprocess"]["size"]) == (448, 672)
+    assert _without(c448, "features.preprocess.size") == _without(c672, "features.preprocess.size")
