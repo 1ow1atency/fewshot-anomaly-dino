@@ -1,0 +1,43 @@
+# Dataset, preprocessing and support-sampling settings.
+#
+# Single source of truth for these values (CLAUDE.md rule 3). The code has no
+# defaults for any key in `preprocess`; tests assert that the constants the code
+# does hold (split-file hash, seed range) agree with this file.
+#
+# Dataset locations are relative to the DATA_ROOT environment variable, which
+# must be set. There is no fallback path (CLAUDE.md rule 5).
+
+data:
+  mvtec:
+    # Directory under DATA_ROOT, as extracted from mvtec_anomaly_detection.tar.xz.
+    subdir: mvtec_anomaly_detection
+  visa:
+    subdir: VisA
+    # The standard few-shot split; the only official split with an all-normal
+    # train partition. docs/datasets.md section 2.5. The loader refuses any split
+    # file with an anomalous image in train, whatever its name.
+    split_csv: split_csv/1cls.csv
+    # SHA-256 of the official 1cls.csv (amazon-science/spot-diff, 660,329 bytes).
+    split_csv_sha256: a48557e6033318cb90556f706196bc9d247a776a23ea51aecee5a80dd0332995
+
+preprocess:
+  # Shorter side to `size`, aspect ratio kept; both sides rounded to a multiple
+  # of `patch_multiple`. Matches AnomalyDINO (src/backbones.py:109). No crop, so
+  # anomaly maps can be restored to native resolution (ADR-010).
+  resize_mode: smaller_edge
+  # DINOv2 ViT-S/14 at 448 (ADR-002); 448 = 32 x 14.
+  size: 448
+  patch_multiple: 14
+  interpolation: bicubic
+  # ImageNet statistics, as both backbones were pre-trained with.
+  mean: [0.485, 0.456, 0.406]
+  std: [0.229, 0.224, 0.225]
+
+sampling:
+  # Research plan section 2.6: seeds 1000-1029 (N = 30 draws), shared across
+  # strategies (common random numbers). Derivation: ADR-011.
+  seed_start: 1000
+  seed_count: 30
+  # Relative to the repository root. Tracked by git, unlike the rest of results/:
+  # the manifests behind any reported result must be committed (ADR-012).
+  manifest_root: results/manifests

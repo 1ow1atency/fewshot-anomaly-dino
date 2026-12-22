@@ -36,6 +36,13 @@ scipy>=1.14,<2
 # that bound keeps local and notebook behaviour identical.
 # "headless" avoids pulling GUI/Qt libraries into containers and CI.
 opencv-python-headless>=4.10,<5
+# Image decoding for the dataset loaders (src/fsad/data/preprocess.py). Already
+# installed transitively -- torchvision and matplotlib both declare it -- but
+# imported directly, so declared directly. PIL's bicubic resize is what
+# AnomalyDINO's torchvision transform applies to PIL images, which keeps our
+# preprocessing comparable. >=10: Image.Resampling. Kaggle's version is not yet
+# measured; it is recorded in the first notebook run.
+pillow>=10.0,<14
 
 # --- config, logging, progress ---------------------------------------------
 pyyaml>=6.0,<7

@@ -41,6 +41,14 @@ timm==1.0.30
 # faiss-cpu  -- not installed
 # mlflow     -- not installed
 
+# --- NOT YET MEASURED --------------------------------------------------------
+# pillow -- declared in requirements.txt (>=10.0,<14) since Phase 2, because the
+#   dataset loaders import PIL directly. It is already present on Kaggle as a
+#   dependency of torchvision and matplotlib, but its version was not printed by
+#   the 2026-12-21 run, so it is UNMEASURED. Local .venv has 13.0.0. Check it in
+#   the first notebook run (`import PIL; print(PIL.__version__)`) and move it into
+#   the MEASURED block.
+
 # === GPU IMAGE: expected deltas, NOT yet measured ==========================
 # The measurement above was taken on the CPU accelerator. Our real experiments
 # run on a T4, so the GPU image is what finally matters. Its release notes show

@@ -18,22 +18,39 @@ Per rule 1 of ``CLAUDE.md``, a number whose provenance is incomplete does not ge
 written down, and "mean over 30 draws" is not the same number as "mean over the
 27 draws that produced a value". The second is publishable; the first, reported
 as the first, is not.
+
+Provenance (ADR-012)
+--------------------
+:func:`aggregate_results` and :func:`summarise_results` aggregate *records*:
+parsed results files or manifests, each carrying ``git_commit``, ``git_dirty``
+and ``exploratory``. They refuse any record that came from a tree that was not
+provably clean (``git_dirty`` not ``False``) or that is labelled exploratory,
+unless the caller passes ``exploratory=True``. The output is then labelled
+``"exploratory": true`` and may never back a reported result. A record with no
+commit, or no ``git_dirty`` field, is always refused: missing provenance is not
+an exploratory result but an unusable one. :func:`aggregate` and
+:func:`summarise` remain the primitives on bare numbers. Reported numbers come
+from results files, so they go through the record functions.
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 import numpy.typing as npt
 
 __all__ = [
     "NaNInAggregateError",
+    "UnreportableProvenanceError",
     "Aggregate",
     "Summary",
     "aggregate",
+    "aggregate_results",
+    "check_provenance",
     "summarise",
+    "summarise_results",
     "STATISTICS",
 ]
 
@@ -256,3 +273,100 @@ def summarise(
         n_nan=n_nan,
         n_total=n_total,
     )
+
+
+# ------------------------------------------------------------- provenance
+
+class UnreportableProvenanceError(ValueError):
+    """Inputs whose provenance cannot back a reported result (ADR-012)."""
+
+
+_PROVENANCE_FIELDS = ("git_commit", "git_dirty", "exploratory")
+
+
+def check_provenance(
+    records: Iterable[Mapping[str, Any]], *, exploratory: bool = False, name: str = "inputs"
+) -> dict[str, Any]:
+    """Refuse records that cannot back a reported result, unless exploratory.
+
+    Returns the provenance block to write beside the aggregate:
+    ``exploratory`` (the label), ``n_records``, ``n_exploratory_inputs`` (records
+    that were dirty, of unknown state, or labelled exploratory), and the sorted
+    ``git_commits`` involved.
+
+    Raises:
+        UnreportableProvenanceError: a record lacks provenance (always), or is
+            not clean and ``exploratory`` is False.
+    """
+    records = list(records)
+    if not records:
+        raise ValueError(f"{name} is empty; there is nothing to aggregate")
+
+    missing = [i for i, r in enumerate(records) if any(f not in r for f in _PROVENANCE_FIELDS)
+               or not r.get("git_commit")]
+    if missing:
+        raise UnreportableProvenanceError(
+            f"{len(missing)} of {len(records)} {name} lack provenance (first at index "
+            f"{missing[0]}); every record needs {list(_PROVENANCE_FIELDS)} and a "
+            "non-empty git_commit (CLAUDE.md rule 1). This is refused even for "
+            "exploratory aggregation."
+        )
+
+    not_clean = [i for i, r in enumerate(records)
+                 if r["git_dirty"] is not False or r["exploratory"] is not False]
+    if not_clean and not exploratory:
+        raise UnreportableProvenanceError(
+            f"{len(not_clean)} of {len(records)} {name} come from a working tree "
+            "that was dirty or of unknown state, or are labelled exploratory "
+            f"(first at index {not_clean[0]}). Such output may never back a "
+            "reported result (ADR-012): rerun from a clean checkout. For debug "
+            "work, pass exploratory=True; the aggregate is then labelled exploratory."
+        )
+
+    return {
+        "exploratory": bool(exploratory),
+        "n_records": len(records),
+        "n_exploratory_inputs": len(not_clean),
+        "git_commits": sorted({str(r["git_commit"]) for r in records}),
+    }
+
+
+def _metric_values(records: Sequence[Mapping[str, Any]], metric: str) -> list[float]:
+    absent = [i for i, r in enumerate(records) if metric not in r]
+    if absent:
+        raise KeyError(f"metric {metric!r} missing from {len(absent)} record(s), first at index {absent[0]}")
+    return [r[metric] for r in records]
+
+
+def aggregate_results(
+    records: Iterable[Mapping[str, Any]],
+    metric: str,
+    statistic: str = "median",
+    *,
+    exploratory: bool = False,
+    allow_nan: bool = False,
+) -> dict[str, Any]:
+    """Aggregate ``metric`` over result records, checking provenance first.
+
+    Returns :meth:`Aggregate.as_dict` merged with the provenance block from
+    :func:`check_provenance`, so ``exploratory`` and ``n_nan`` are always in
+    what gets written to the results file.
+    """
+    records = list(records)
+    provenance = check_provenance(records, exploratory=exploratory, name=f"{metric} records")
+    agg = aggregate(_metric_values(records, metric), statistic, allow_nan=allow_nan, name=metric)
+    return {"metric": metric, **agg.as_dict(), **provenance}
+
+
+def summarise_results(
+    records: Iterable[Mapping[str, Any]],
+    metric: str,
+    *,
+    exploratory: bool = False,
+    allow_nan: bool = False,
+) -> dict[str, Any]:
+    """:func:`summarise` over result records, with the same provenance rule."""
+    records = list(records)
+    provenance = check_provenance(records, exploratory=exploratory, name=f"{metric} records")
+    summary = summarise(_metric_values(records, metric), allow_nan=allow_nan, name=metric)
+    return {"metric": metric, **summary.as_dict(), **provenance}

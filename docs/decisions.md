@@ -11,7 +11,7 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-009 are Decided; where one was
+built on it without a decision. ADR-001 to ADR-012 are Decided; where one was
 first drafted as a proposal, its status line says so. **As of 2026-12-22 every
 entry is Decided.**
 
@@ -31,6 +31,169 @@ run or reported, the constraint is repeated in
 | ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | **Decided** |
 | ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | **Decided** |
 | ADR-010 | Pixel metrics are computed at native ground-truth resolution | **Decided** |
+| ADR-011 | How a seed becomes a support set | **Decided** |
+| ADR-012 | Committed manifests; dirty-tree output never backs a reported result | **Decided** |
+
+---
+
+## ADR-012 — Committed manifests; dirty-tree output never backs a reported result
+
+**Status: Decided by Ali Ekram, 2026-12-22.** The dirty-tree rule was added the
+same day, after review of PR #4. Its "unknown counts as dirty" clause, proposed
+by Claude, was approved by Ali Ekram the same day. The rule is repeated in
+CLAUDE.md §1.
+
+**Decision.**
+
+1. The support manifest behind any reported result must be committed to the
+   repository. `results/manifests/` is tracked by git, whitelisted in
+   [.gitignore](../.gitignore); everything else under `results/` stays ignored.
+   Manifests must never contain image data: only file names and metadata.
+2. **Manifests and results JSONs with `git_dirty: true` may never back a
+   reported result.** Dirty-tree runs are allowed only for exploratory or debug
+   work, and must be labelled `exploratory: true` in the file they write. The
+   aggregation and reporting code refuses inputs with `git_dirty: true` unless
+   an explicit exploratory flag is passed, and then labels its own output
+   exploratory.
+
+**Context.** Rule 2 of [CLAUDE.md](../CLAUDE.md) requires the seed and the
+chosen file names to be written to disk with every run, and
+[research_plan.md §2.6](research_plan.md) defines the manifest that holds them.
+Until now `results/` was entirely ignored, so the manifests existed only on the
+machine that ran the experiment, which for this project is a disposable Kaggle
+or Colab session. A reported number whose support set exists only in a deleted
+notebook session cannot be audited. With ADR-011's scheme a support set can be
+re-derived from its seed, but only if the training pool is identical. The
+committed manifest is the record that shows whether it is: it lists the files,
+and its `pool_sha256` fingerprints the pool they were drawn from.
+
+**What it commits us to.**
+
+- **Commit with the result.** A number goes into the README, the report or a
+  figure only once the manifests behind it are committed. A result without its
+  committed manifests is treated like one without a commit hash: it does not
+  get written down.
+- **No image data, enforced in code.** The manifest schema is closed. The
+  sampler (`fsad.data.sampling`) refuses to write a manifest whose fields differ
+  from `MANIFEST_FIELDS`, whose values are anything but null, bool, int, str or a
+  list of str, or which contains a string longer than 1,024 characters. Tests
+  cover each case. This matters for licensing as well as size: MVTec AD is
+  CC BY-NC-SA 4.0 and its images are not redistributed here (see
+  [datasets.md §5](datasets.md)). Relative file names such as
+  `bottle/train/good/000.png` are not image data.
+- **Never rewritten.** A committed manifest is not edited or regenerated in
+  place. A redraw that agrees with it leaves the file byte-identical. A redraw
+  that disagrees raises `ManifestConflictError` (ADR-011), so a mismatch shows
+  up as an error, not as a silent overwrite in git history. The one permitted
+  replacement is a clean draw replacing an exploratory manifest. The reverse
+  never happens, so debug work cannot displace the record behind a result.
+- **Clean trees only, enforced at both ends.** A hash from a dirty tree does not
+  identify the code that ran, so it fails rule 1 of [CLAUDE.md](../CLAUDE.md)
+  in substance even when it is present in form.
+  - *At write time*, `fsad.utils.provenance.run_provenance` raises
+    `DirtyTreeError` before any compute is spent, unless the caller passes
+    `exploratory=True`. The manifest or results file then records
+    `git_dirty: true, exploratory: true`. `draw_support` uses it, and every
+    future results writer must too.
+  - *At report time*, `fsad.eval.aggregate.aggregate_results` /
+    `summarise_results` (via `check_provenance`) refuse any record that is
+    dirty or labelled exploratory, unless called with `exploratory=True`. Their
+    output then carries `exploratory: true`, and that output never goes into the
+    README, the report or a figure. Records missing `git_commit`, `git_dirty` or
+    `exploratory` are refused even then, because missing provenance makes a
+    result unusable, not exploratory.
+  - *Unknown counts as dirty.* If cleanliness cannot be checked
+    (`git_dirty: null`, e.g. code attached without `.git` and identified only by
+    `FSAD_GIT_COMMIT`), the run is treated as dirty. A tree that cannot be shown
+    to be clean cannot back a result. In practice the `FSAD_GIT_COMMIT` fallback
+    can only produce exploratory output.
+  - *The run's own manifests do not make the tree dirty.* `git_is_dirty`
+    ignores `results/manifests/`, which a run writes into the repository
+    itself. Without this, the first manifest written would make every later
+    draw in the same run look dirty. Any other change counts, untracked files
+    included.
+- **On Kaggle, real runs should always be clean.** The notebook clones the
+  repository at a commit and runs it unmodified, so `git_dirty` is `false`
+  unless the notebook edits code. Notebooks stay thin runners with no logic
+  (CLAUDE.md §7), so if a real run reports a dirty tree, something is wrong:
+  stop and investigate. Do not rerun it as exploratory.
+- **Only manifests.** The whitelist covers `results/manifests/` and nothing
+  else. Features, scorers, metrics files and figures stay ignored; this decision
+  does not make `results/` a place to commit outputs.
+
+**Alternatives considered.** *Label dirty runs but refuse only at report time*:
+a long GPU run would be spent before the problem surfaced. *Accept dirty runs
+if the diff is recorded*: a diff is not something a reader can check out and
+rerun, and it invites "it was only a comment". *Keep manifests out of git and attach them to
+notebook outputs*: those outputs are not durable and not reviewable in a pull
+request. *Commit all of `results/`*: this would sweep in feature caches and
+fitted scorers, which are large and fully regenerable.
+
+---
+
+## ADR-011 — How a seed becomes a support set
+
+**Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, all three
+parts approved as written: the entropy mixes in dataset and category but not
+strategy or `k`; supports are nested across `k`; the permutation is built from
+the raw PCG64 bitstream). Implemented in
+[`fsad.data.sampling`](../src/fsad/data/sampling.py).
+
+**Context.** [research_plan.md §2.6](research_plan.md) fixes the seeds
+(`1000 … 1029`) and requires *common random numbers*: "the same candidate pool
+ordering feeds every strategy at a given seed". It does not say how a seed
+becomes an ordering. That mapping decides which images every reported support
+set contains, so it is recorded here rather than left implicit in code.
+
+**Decision.**
+
+1. **Pool.** The category's `train/good` images, sorted by relative path, so
+   the result does not depend on the order a filesystem lists files in.
+2. **Candidate order.** A permutation of the pool from
+   `SeedSequence([seed, h(dataset), h(category), h("order")])`, where `h` is the
+   first 8 bytes of SHA-256, big-endian. It is computed as the stable argsort of
+   `PCG64(...).random_raw(n)`.
+3. **Shared across strategies, not across categories.** The dataset and
+   category are mixed into the entropy and the strategy is not, so every
+   strategy at a given seed sees the same order (CRN), while seed 1000 for
+   *bottle* is unrelated to seed 1000 for *cable*.
+4. **`k` is not mixed in.** The random strategy takes the first `k` candidates,
+   so at one seed the 1-shot support is contained in the 2-shot support, which is
+   contained in the 4-shot support, and so on. Comparisons across `k` become
+   paired too.
+5. **Strategy randomness** (k-means++ initialisation, coreset start point) comes
+   from a separate stream, `h("strategy")`, so a strategy that consumes random
+   numbers cannot change the order the others see.
+
+**Why each part.**
+
+- *Raw bitstream, not `Generator.permutation`.* NumPy's stability policy
+  (NEP 19) guarantees the PCG64 bitstream and `SeedSequence`, but explicitly
+  not the algorithms behind `Generator` methods, which may change between
+  releases. An upgrade that changed `permutation` would silently change every
+  support set. Sorting raw 64-bit draws depends only on the guaranteed part. A
+  golden test (`test_golden_candidate_order`) pins the output.
+- *SHA-256, not `hash()`.* Python salts `hash()` per process, so seeds would
+  not reproduce between sessions.
+- *Category in the entropy.* Without it, the same seed would pick the same
+  *positions* in every category's sorted pool. Draws would then be correlated
+  across categories. The analysis assumes they are not: plan §4.1 models draws
+  as a `(1 | category:draw)` random effect nested in category, and §4.2's
+  bootstrap resamples categories as independent units.
+- *Nesting across k.* It costs nothing, and it makes "does adding shots help?"
+  a within-draw question instead of a between-draw one.
+
+**Commits us to.** Every manifest records the scheme (`seed_scheme`) and the
+NumPy version. A manifest that already exists for a
+`(dataset, category, k, strategy, seed)` must agree with a redraw. If it does
+not (`ManifestConflictError`), the cause is investigated and the old manifest is
+never silently overwritten. Changing this scheme after any result is reported
+invalidates the comparison with earlier draws and requires a new ADR.
+
+**Alternatives considered.** *One global RNG per run*: the order would depend on
+which categories ran first. *Independent draws per `k`*: also valid, but it
+throws away the pairing across `k` for no benefit. *Seed-only entropy*: rejected
+for the cross-category correlation described above.
 
 ---
 
