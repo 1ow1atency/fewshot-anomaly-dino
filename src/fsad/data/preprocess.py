@@ -36,6 +36,7 @@ __all__ = [
     "load_mask",
     "load_rgb",
     "preprocess",
+    "preprocess_rgb",
     "target_size",
     "to_native",
 ]
@@ -171,9 +172,22 @@ def target_size(original: tuple[int, int], cfg: PreprocessConfig) -> tuple[int, 
 
 def preprocess(path: Path | str, cfg: PreprocessConfig) -> PreprocessedImage:
     """Load, convert to RGB, resize, and normalise one image."""
+    rgb, was_grayscale = load_rgb(path)
+    return preprocess_rgb(rgb, cfg, was_grayscale=was_grayscale)
+
+
+def preprocess_rgb(
+    rgb: np.ndarray, cfg: PreprocessConfig, *, was_grayscale: bool
+) -> PreprocessedImage:
+    """Resize and normalise an already-loaded ``(height, width, 3)`` uint8 image.
+
+    Used directly for rotated support views (``fsad.features.augment``), which
+    are made from the decoded image before resizing, as AnomalyDINO does.
+    """
     from PIL import Image
 
-    rgb, was_grayscale = load_rgb(path)
+    if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] != 3:
+        raise ValueError(f"expected (H, W, 3) uint8, got {rgb.dtype} {rgb.shape}")
     original = (int(rgb.shape[0]), int(rgb.shape[1]))
     resized = target_size(original, cfg)
 
