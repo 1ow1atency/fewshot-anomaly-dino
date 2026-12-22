@@ -1,0 +1,537 @@
+# Research plan — support-set choice and configuration in few-shot AD
+
+> **DRAFT — PENDING SUPERVISOR APPROVAL.**
+> Nothing in this document is agreed. No pipeline code has been written, and no
+> experiment has been run. Every number below is an *estimate* or a *target*,
+> never a result. Results, when they exist, live in `results/` with a config, a
+> seed and a commit hash, per rule 1 of [CLAUDE.md](../CLAUDE.md).
+
+Author: Ali Ekram. Drafted 2026-12-22.
+Companion to [literature_review.md](literature_review.md); the novelty claims
+here must stay consistent with it.
+
+---
+
+## 0. Central question
+
+> **How much of reported few-shot anomaly detection performance comes from
+> support-set choice and configuration rather than from the method, and do
+> configurations chosen on MVTec AD transfer unchanged to VisA?**
+
+This merges RQ1 (sensitivity) and RQ3 (cross-domain transfer) from candidate A
+into candidate B's framing, as agreed. The study is a **measurement**, not a new
+method. See [§8](#8-what-is-novel-and-what-is-not).
+
+---
+
+## 1. Research questions and hypotheses
+
+Each hypothesis states in advance what would support it and what would reject it,
+so the result cannot be reinterpreted after the fact.
+
+### RQ1 — Sensitivity to support-set draw
+
+*Over many random support draws from `train/good`, what is the distribution of
+performance at k ∈ {1, 2, 4, 8}, and how does it compare between a ViT
+(DINOv2) and a CNN (WideResNet-50) backbone?*
+
+- **H1a.** Support-draw spread is largest at k = 1 and shrinks monotonically with
+  k.
+  - *Supported if:* median IQR of image AUROC across categories decreases
+    monotonically over k ∈ {1,2,4,8}.
+  - *Rejected if:* IQR is flat in k, or non-monotonic beyond noise.
+  - *Prior:* AnomalyDINO App. B.2 (p. 14) asserts this qualitatively; we are
+    quantifying it, not discovering it.
+- **H1b.** At k ≤ 2, the best-minus-worst spread over draws **exceeds the
+  margins separating published methods**.
+  - *Supported if:* median best−worst image-AUROC gap at k=1 exceeds 3.5 points
+    (the WinCLIP+ → AnomalyDINO-S 1-shot gap in AnomalyDINO Tab. 2).
+  - *Partially supported if:* it exceeds 0.1 points (the AnomalyDINO-S 448 vs
+    672 gap at 4 shots) but not 3.5 — this already implies resolution
+    comparisons at that granularity are unsupported by 3 runs.
+  - *Rejected if:* the gap is below 0.1 points, i.e. support choice is
+    immaterial.
+- **H1c.** DINOv2 features are **less** sensitive to support choice than
+  WideResNet-50 features.
+  - *Supported if:* paired per-category IQR is smaller for DINOv2 at matched k,
+    with a 95% bootstrap CI on the difference excluding 0.
+  - *Rejected if:* CI contains 0 or favours the CNN.
+  - *Note:* this is the one place where a null result is awkward to interpret —
+    equal sensitivity would still be reportable, but weakly.
+
+### RQ2 — Selection strategy
+
+*Under one identical patch-kNN pipeline, with only the selection rule varying:
+random, K-means medoids, greedy coreset.*
+
+- **H2a.** Diversity-aware selection reduces **variance** relative to random.
+  - *Supported if:* paired per-category IQR shrinks, CI excludes 0.
+  - *Prior:* SubtleDC (CVPRW 2026) already reports this for CNN backbones under
+    quantization. A confirmation on DINOv2 is a replication, and must be
+    labelled as one.
+- **H2b.** Diversity-aware selection improves the **mean** by a *small* amount.
+  - *Supported if:* mean paired gain is positive, CI excludes 0, **and** exceeds
+    the practical threshold δ = 0.5 image-AUROC points
+    ([§4](#4-statistical-analysis-plan)).
+  - *Rejected if:* CI contains 0, or the gain is below δ.
+  - *Prior expectation:* **rejection on the mean is the likely outcome.**
+    Geometry over Density reports ≈ +1.0 AUROC for Facility Location over random
+    in a related task; SubtleDC's gain is mainly in variance. We are
+    pre-committing to this expectation so that a small gain is not written up as
+    a success.
+- **H2c.** The ranking of strategies is consistent across categories.
+  - *Supported if:* the best strategy wins in a clear majority of categories.
+  - *Rejected if:* per-category winners are effectively arbitrary — which would
+    itself be a finding about selection advice.
+
+### RQ3 — Transfer of configuration from MVTec AD to VisA
+
+*Configuration and strategy chosen on MVTec AD, then applied **frozen** to VisA.*
+
+- **H3a.** The strategy that wins on MVTec AD also wins on VisA.
+  - *Supported if:* same winner, and its VisA gain over random has a CI
+    excluding 0.
+  - *Rejected if:* the winner changes, or its VisA gain vanishes.
+- **H3b.** The performance cost of transferring a frozen configuration, rather
+  than tuning on VisA, is small relative to support-draw spread.
+  - *Supported if:* (best VisA config − frozen MVTec-chosen config) < median
+    support IQR on VisA.
+  - *Rejected if:* it is larger, i.e. per-dataset tuning matters more than
+    support choice.
+  - **Caveat, stated now:** measuring "best VisA config" requires sweeping
+    configurations on VisA, which consumes VisA's status as an untouched test
+    set. H3b is therefore a **post-hoc, disclosed** analysis run *after* the
+    frozen H3a evaluation is recorded and committed. It is reported separately
+    and never folded into the headline transfer claim.
+
+### RQ4 (OPTIONAL) — Contaminated support sets
+
+*How fast does performance degrade when one of k support images is not normal?*
+
+- **H4.** Degradation scales with contamination fraction 1/k, so k=1 is
+  catastrophic and k=8 is tolerable.
+- Marked optional; runs only if RQ1–RQ3 complete with budget to spare.
+- **Contaminant sources must be leakage-free** — see
+  [§2.4](#24-rq4-contamination-without-leakage).
+
+---
+
+## 2. Protocol
+
+### 2.1 What each split may be used for
+
+| Dataset | Split | Permitted use |
+|---|---|---|
+| MVTec AD | `train/good` | Support-set sampling; all label-free selection (K-means, coreset); feature caching |
+| MVTec AD | `test` (+ masks) | **Measurement and configuration selection.** Labels are read. See the honest statement below |
+| VisA | `train/good` | Support-set sampling and label-free selection only |
+| VisA | `test` (+ masks) | **Scored once**, with configuration frozen beforehand |
+
+### 2.2 The honest statement about MVTec AD
+
+**It is not possible to choose a configuration on MVTec AD without reading its
+test labels.** Selecting a configuration requires measuring detection
+performance; measuring it requires anomalous examples; MVTec AD's `train/good`
+split contains none. There is no way around this that does not amount to
+pretending.
+
+So, plainly:
+
+- **MVTec AD is the development set.** Its test labels are read for analysis and
+  for choosing the configuration and strategy. Every MVTec AD number in the
+  report is labelled **"development — configuration was selected using these
+  labels"** and is **not** presented as a clean comparison against published
+  MVTec AD results. Comparing our MVTec numbers to AnomalyDINO's as if both were
+  held-out would be dishonest, and we will not do it.
+- **VisA is the frozen transfer test.** It is read exactly once, after the
+  configuration is fixed and committed. This is the only number in the project
+  that carries the force of a held-out result.
+
+Note what *is* clean even on MVTec: the three **selection strategies themselves
+are label-free**. Random, K-means medoids and greedy coreset all operate on
+`train/good` features alone. Only the *choice between* them uses labels.
+
+### 2.3 Freezing before VisA
+
+Before any VisA test image is read:
+
+1. The winning configuration is written to `configs/frozen/visa_transfer.yaml`.
+2. That file is committed, and its SHA-256 plus the commit hash recorded.
+3. Only then is the VisA evaluation script run.
+4. The resulting file records the frozen config hash, so the ordering is
+   auditable after the fact.
+
+If VisA is ever re-run with a changed configuration, **both runs are reported**,
+with the reason. Silent re-runs are the failure mode this guards against.
+
+### 2.4 RQ4: contamination without leakage
+
+Drawing contaminants from the test anomalous split would read test data to build
+the model, breaching rule 2 of CLAUDE.md — even if described as "only
+contamination". Admissible sources, in order of preference:
+
+1. **Synthetic corruption of `train/good` images.** Cut-paste from *other
+   `train/good`* images, local blur, scratch synthesis. Leakage-free. Limitation
+   to state: synthetic defects are not real defects.
+2. **Cross-category `train/good` images.** Insert a normal image from a different
+   category. Leakage-free; measures robustness to a gross support error rather
+   than a subtle defect.
+3. **A held-out anomalous split carved from train**, where the dataset provides
+   anomalous training images. **MVTec AD's train split is normal-only, so this is
+   unavailable there** and must not be faked by borrowing from test.
+
+The contaminant source is recorded in every results file.
+
+### 2.5 Draws, seeds and manifests
+
+- **Draws:** N = 30 per (category, k, strategy) in reference-configuration cells;
+  N = 10 in secondary cells ([§5](#5-compute-plan)).
+- **Seeds:** `1000 … 1029`, fixed and shared across strategies, so that
+  strategy comparisons use **common random numbers** — the same candidate pool
+  ordering feeds every strategy at a given seed. This makes the comparison
+  paired and much tighter than independent sampling.
+  - For deterministic strategies (K-means medoids, greedy coreset) the seed
+    controls initialisation (k-means++ init, coreset start point), so there is
+    still a genuine distribution to measure rather than a single point.
+- **Support manifests.** Every draw writes a JSON manifest, per rule 2:
+
+```
+results/manifests/{dataset}/{category}/k{K}_{strategy}_seed{SEED}.json
+  dataset, category, k, strategy, seed
+  support_files      : [relative paths, sorted]
+  support_sha256     : hash of the sorted file list
+  backbone, resolution, masking
+  config_path, config_sha256
+  git_commit
+  created_utc
+```
+
+A run that cannot write its manifest fails rather than proceeding.
+
+---
+
+## 3. Metrics and reporting
+
+### 3.1 Metrics
+
+| Metric | Level | Where computed |
+|---|---|---|
+| **Image AUROC** | image | **Every cell.** Primary endpoint |
+| Pixel AUROC | pixel | Reference-config cells and the frozen VisA run only |
+| AUPRO | pixel | Reference-config cells and the frozen VisA run only |
+| Latency (ms/image) | system | Reference config, batch=1, after warm-up, median of 100 |
+| Peak GPU memory (MB) | system | `torch.cuda.max_memory_allocated`, per config |
+
+**Why pixel metrics are not computed everywhere.** AUPRO requires per-region
+overlap at many thresholds and is far more expensive than image AUROC. Computing
+it on all ~17k cells would likely dominate total cost for a secondary endpoint.
+Restricting it to reference cells plus the frozen VisA run keeps the primary
+question (RQ1, image AUROC) affordable. This is a deliberate scope cut, recorded
+here so it is not mistaken for an omission.
+
+### 3.2 How variance and spread are reported
+
+For each (category, k, strategy, configuration), over the N draws:
+
+- mean, std, **min, Q1, median, Q3, max**, IQR, and **best − worst spread**;
+- aggregated across categories as the *median of per-category statistics*, never
+  a mean of means, which hides heavy-tailed categories such as *Capsule*;
+- always plotted as a distribution (box or strip plot per k), not as a bar chart
+  with error bars.
+
+**Oracle best / worst is reporting-only.** Identifying which draw was best
+requires test labels. It therefore may be reported as an *upper bound on what
+support selection could ever achieve*, and must **never** be used to choose a
+support set, a strategy, or a configuration. Every table containing an oracle
+column is labelled `ORACLE — uses test labels, not achievable in deployment`.
+
+### 3.3 Comparability caveats carried from the literature review
+
+- AnomalyDINO's published ± std comes from the first-k/second-k/third-k training
+  slices (Section 4, "Evaluation Metrics", footnote 4, p. 6 of v3), **not** from
+  random draws. Any side-by-side with our figures states this.
+- "k-shot" is not consistently defined across papers; VisionAD argues it should
+  count samples rather than images. We count **images**, and say so.
+
+---
+
+## 4. Statistical analysis plan
+
+Pre-registered before any run. The purpose is to decide whether a difference
+between configurations is larger than support-draw noise — which is the central
+question, so it is the statistics, not a formality.
+
+### 4.1 Primary analysis: variance decomposition
+
+The direct answer to "how much comes from support choice rather than method" is
+a **variance-components model** on image AUROC:
+
+```
+AUROC ~ 1 + (1 | category) + (1 | category:draw) + strategy + backbone
+        + resolution + masking + k
+```
+
+Report the estimated variance attributable to **support draw within category**
+against the fixed-effect differences between configurations. The headline
+quantity is the **ratio**
+
+> σ²(support draw) ÷ (effect of the configuration change under test)
+
+If that ratio exceeds 1, the configuration difference is inside the noise the
+field is currently averaging over with three runs. This single number answers
+RQ1's "does the protocol support its own conclusions".
+
+### 4.2 Paired comparisons between strategies
+
+Because strategies share seeds (common random numbers), compare them **paired by
+(category, seed)**:
+
+- statistic: mean paired difference in image AUROC;
+- interval: **bias-corrected and accelerated (BCa) bootstrap 95% CI**, 10,000
+  resamples, resampling **categories** (the unit of generalisation), not draws;
+- decision rule, both conditions required:
+  1. the 95% CI excludes 0, **and**
+  2. the point estimate exceeds the practical threshold **δ = 0.5 image-AUROC
+     points**.
+
+**Why δ = 0.5.** It sits between the two margins visible in AnomalyDINO's own
+Table 2 — the 0.1-point 448-vs-672 gap at 4 shots, and the 3.5-point
+WinCLIP+ gap at 1 shot. A gain below 0.5 is not a basis for recommending a
+selection strategy to a practitioner, even if statistically detectable. δ is
+fixed now so it cannot be moved to make a result significant.
+
+### 4.3 Multiple comparisons
+
+Three strategies and three backbones give several pairwise tests per k.
+**Holm–Bonferroni** correction within each family (strategies; backbones),
+families declared in advance. The primary endpoint is a single pre-declared
+comparison: *greedy coreset vs random, image AUROC, k = 4, reference
+configuration*. Everything else is secondary and labelled as such.
+
+### 4.4 Guards against fooling ourselves
+
+- N = 30 and the endpoint are fixed before running; no stopping when a result
+  looks good.
+- No metric is swapped for another after seeing results. If image AUROC shows
+  nothing and pixel AUROC does, that is reported as a secondary, exploratory
+  finding.
+- Negative results are written up. H2b is expected to be rejected
+  ([§1](#1-research-questions-and-hypotheses)); that expectation is on record.
+- All analysis scripts are seeded and committed; the bootstrap seed is recorded.
+
+---
+
+## 5. Compute plan
+
+### 5.1 Factor grid, and why the full factorial is not run
+
+Full factorial over the requested factors, MVTec AD only:
+
+```
+15 categories × 4 k-values × 3 strategies × 3 backbones
+   × 2 resolutions × 2 masking × 30 draws  =  64,800 evaluation cells
+```
+
+A rough FLOP model (patch features cached, scoring = one cdist per cell) puts a
+k=8 cell at roughly 0.5 s for ViT-S/14 @448 and 4.7 s for ViT-B/14 @672. So the
+grid is **not** compute-bound in the way I first assumed — scoring is cheap once
+features are cached. The binding constraints are different:
+
+1. **Kaggle session limits** (~12 h/session, ~30 GPU-h/week) force
+   checkpointing and resumability, not a smaller grid.
+2. **Disk.** Caching all of MVTec at ViT-S/14 @448 in fp16 is ≈ 4.2 GB; at
+   ViT-B/14 @672 it is ≈ 4× that, per pass. Caching **per category** and
+   discarding after keeps the working set under ~2 GB.
+3. **AUPRO cost** on pixel metrics, handled by the scope cut in
+   [§3.1](#31-metrics).
+
+Even so, a full factorial is the wrong design *scientifically*: it spends most of
+its cells on interactions nobody asked about, and it delays RQ1 — the result that
+cannot come back empty — until the end.
+
+### 5.2 Proposed design: staged, anchored on a reference configuration
+
+**Reference configuration:** DINOv2 ViT-S/14, resolution 448, masking on, exact
+PyTorch kNN per [decisions.md](decisions.md).
+
+| Stage | What varies | Draws | Cells | Purpose |
+|---|---|---|---|---|
+| 1 | k × strategy at reference config | 30 | 5,400 | **RQ1 + RQ2 core.** Bankable on its own |
+| 2 | backbone (ViT-B/14, WRN-50) | 10 | 3,600 | RQ1c, ViT vs CNN |
+| 3 | resolution (672) | 10 | 1,800 | Configuration factor |
+| 4 | masking off | 10 | 1,800 | Configuration factor |
+| 5 | **VisA, frozen config** | 30 | 4,320 | **RQ3** |
+| | | | **16,920** | ≈ 5× fewer MVTec cells than full factorial |
+
+Order matters: stage 1 first, so that if everything later is lost, RQ1 still
+stands. Stage 5 runs only after the freeze in [§2.3](#23-freezing-before-visa).
+
+### 5.3 Which factors to cut, and why
+
+Asked for explicitly. In the order I would cut them:
+
+1. **Masking for WideResNet-50 — cut outright.** AnomalyDINO's masking
+   thresholds the first PCA component of *DINOv2* patch features; it is not
+   defined for a CNN backbone. Including that cell would mean inventing a
+   different masking method and calling it the same factor.
+2. **Full factorial → one-factor-at-a-time around the reference config.** Turns a
+   product into a sum. Costs the interaction terms; nothing in RQ1–RQ3 asks for
+   them, and with 15 categories we have no power to estimate them anyway.
+3. **Resolution tested only on ViT backbones.** WRN-50's resolution convention
+   differs (stride/receptive field rather than patch size), so a shared
+   "resolution" factor would not mean the same thing across backbones.
+4. **Draws: 30 in stage 1, 10 in stages 2–4.** 30 supports an IQR estimate; 10
+   suffices to confirm a direction once stage 1 has established the scale.
+5. **Pixel metrics restricted** as in [§3.1](#31-metrics).
+6. **If still over budget: drop ViT-B/14.** The backbone question in H1c is "ViT
+   versus CNN", not "which ViT size". Keeping ViT-S/14 and WRN-50 answers it;
+   ViT-B/14 is a nice-to-have scaling point.
+
+I would **not** cut k values. k is the cheapest factor and the variance that RQ1
+is about is concentrated at k = 1 and 2.
+
+### 5.4 Caching
+
+Features are extracted **once per (image, backbone, resolution)** and cached in
+fp16, **per category**, then discarded before the next category. Extraction
+passes: 3 backbones × 2 resolutions = 6 over MVTec, and 1 over VisA at the frozen
+config. Every cache file records the backbone, resolution, preprocessing and
+commit that produced it, so a stale cache cannot silently contaminate a run.
+
+### 5.5 Honest estimate
+
+**Scoring:** ~17k cells at 0.5–2 s ⇒ roughly **2–10 GPU-hours**.
+**Extraction:** 6 MVTec passes + 1 VisA pass over roughly 5k and 11k images.
+**Total estimate: well inside 30 GPU-h/week; the plan is bounded by session
+management and disk, not FLOPs.**
+
+Caveats that make this an estimate and not a result: the cost model is a FLOP
+approximation with an assumed efficiency factor; image counts are approximate
+and must be recomputed from `DATA_ROOT`; I/O and JPEG decode are excluded; AUPRO
+cost is not modelled. **The first real extraction pass must re-measure this and
+the plan updated.** If the measured cost is more than ~3× the estimate, apply
+cut 6 and then reduce stage 1 to k ∈ {1, 4}.
+
+---
+
+## 6. Deliverables
+
+Mapped onto the original project plan.
+
+| # | Deliverable | Content | Depends on |
+|---|---|---|---|
+| D1 | **Baselines** | Faithful patch-kNN on DINOv2 and WRN-50, exact PyTorch kNN, chunked, tested against `sklearn.NearestNeighbors` per [decisions.md](decisions.md). CPU smoke test on a few images | — |
+| D2 | **Support-selection module** — *the "proposed modification"* | `fsad.data.support`: random, K-means medoids, greedy coreset, behind one interface, label-free, manifest-writing | D1 |
+| D3 | **Sensitivity + selection study** | Stages 1–4; distributions, variance decomposition, paired CIs | D1, D2 |
+| D4 | **Frozen transfer study** | Stage 5 on VisA after the freeze | D3 |
+| D5 | **Heatmaps** | Qualitative anomaly maps, including deliberately chosen *worst-draw* failure cases — the honest version, not only the flattering ones | D1 |
+| D6 | **FastAPI service** | `app/api`: load a frozen config + support manifest, score an uploaded image, return score and heatmap | D1, D2 |
+| D7 | **Streamlit UI** | `app/ui`: pick category, k and strategy; show the resulting support set, heatmap and score; a "resample support" control that makes the variance visible | D6 |
+| D8 | **Docker** | `docker/`: CPU image reproducing the smoke test; documented GPU path | D1 |
+| D9 | **README** | Numbers only from `results/`, each traceable to config + seed + commit | D3, D4 |
+| D10 | **Report** | `docs/report/`; figures generated from `results/`, none typed by hand | all |
+
+D2 is the "proposed modification" in the original plan's sense — but see
+[§8](#8-what-is-novel-and-what-is-not): it is a **reimplementation and
+controlled comparison** of published strategies, not a new one, and must be
+described that way throughout.
+
+---
+
+## 7. Optional stretch: learned few-shot adaptation
+
+Only after D1–D4. The point is that it is evaluated **inside the same framework**
+rather than as a separate headline.
+
+**What.** A lightweight adapter on frozen features — a linear projection or a
+two-layer MLP, on the order of 10⁵ parameters — trained **category-agnostically**
+in the style of RegAD / CAReg / ResAD: train across MVTec AD categories
+leave-one-category-out, then apply to the held-out category with only its k
+support images, no per-category retraining.
+
+**How it is evaluated.** Identical support draws, identical seeds, identical
+metrics, identical variance decomposition. The adapter is just another level of
+the `backbone`/`configuration` factor.
+
+**The complication to handle explicitly.** Training adds a *second* source of
+randomness. Support-draw variance and training-seed variance must be separated,
+or a noisy adapter will look like a sensitivity result:
+
+```
+AUROC ~ 1 + (1 | category) + (1 | category:support_draw)
+        + (1 | training_seed) + adapter
+```
+
+requiring ≥ 5 training seeds per adapter configuration. If that does not fit the
+budget, the stretch is dropped rather than run underpowered.
+
+**Leakage risk, flagged now.** Leave-one-category-out training on MVTec AD reads
+test labels from the *other* categories. That is acceptable for a development-set
+result but means an adapter result on MVTec is doubly development-only. The
+honest evaluation of an adapter is on **VisA**, frozen — and spending the frozen
+VisA budget on a stretch goal is a decision for the supervisor, not for me.
+
+---
+
+## 8. What is novel and what is not
+
+Consistent with [literature_review.md §2.1](literature_review.md#21-reference-set-selection--a-distinct-already-active-sub-thread).
+
+### Not novel — do not claim
+
+| Claim | Established by |
+|---|---|
+| Few-shot results depend strongly on which reference images are chosen | **AnomalyDINO itself** — App. A p. 12 (names *Capsule*, *Cashew*, *PCB4*); App. B.2 "The importance of informative reference samples", p. 14 |
+| Variance is worst at 1–2 shots and falls as references are added | AnomalyDINO App. A p. 12; App. B.2 p. 14 |
+| Random selection is questionable; KMeans clustering is a sensible alternative | **ResAD** App. A.2, pp. 14–15 (NeurIPS 2024 spotlight) — proposed, not evaluated |
+| Greedy coreset over DINOv2 CLS features instead of random sampling | **SuperAD** pp. 3, 5 — implemented |
+| Random vs K-means vs greedy coreset vs sequential coreset, compared | **RareCLIP** (ICCV 2025) — online zero-shot patch-bank setting |
+| Diversity-aware selection lowers variance versus random | **SubtleDC** (CVPRW 2026) — CNN backbones, quantization |
+| Diversity/coreset selection yields only small average gains | **Geometry over Density** — ≈ +1.0 AUROC, few-shot cross-domain OOD |
+| DINOv2 patch-kNN is a strong training-free few-shot detector | **AnomalyDINO** (WACV 2025); also SubspaceAD (CVPR 2026), FoundAD |
+
+### Novel, stated conservatively
+
+1. **A like-for-like comparison** of random, K-means medoids and greedy coreset
+   under **one identical DINOv2 patch-kNN pipeline**, at matched small k, over
+   **30 draws** rather than the 1–3 repeats used throughout the field.
+2. **A variance decomposition** that places support-draw noise next to the
+   configuration effects it is competing with, and asks directly whether
+   three-run reporting supports the rankings built on it. No prior work
+   formulates this as the measurement.
+3. **A frozen cross-dataset transfer test** of a *selection strategy and
+   configuration* — chosen on MVTec AD, applied unchanged to VisA, scored once.
+   SuperAD, RareCLIP and SubtleDC each fix a strategy and report on the datasets
+   they developed on.
+4. **A documented, leakage-free contamination protocol** for the extreme
+   few-shot regime (optional RQ4).
+
+### Honest limits
+
+- This is a measurement study. If a new method is required, this plan does not
+  provide one.
+- The sub-area has at least six papers touching it; our margin is design rigour
+  and scope, not priority.
+- The most likely headline is *"support choice matters roughly as much as the
+  literature already says, selection mainly tightens variance rather than
+  raising the mean, and the field's three-run protocol is thinner than the
+  margins it reports"*. That is a defensible workshop-level contribution and
+  should not be oversold as more.
+- MVTec AD results are development-only by construction
+  ([§2.2](#22-the-honest-statement-about-mvtec-ad)). Only VisA carries held-out
+  force, and only once.
+
+---
+
+## 9. Open questions for the supervisor
+
+1. Is a measurement study acceptable as the main contribution, or is a novel
+   method required? This is the decision that most changes the plan.
+2. Is spending the single frozen VisA evaluation on RQ3 the right call, versus
+   saving it for an adapter (§7)?
+3. Should MVTec LOCO and MVTec AD 2 stay stretch-only? Current plan: yes — LOCO
+   needs sPRO and brings ObjectCore and PyramidCore as direct competitors.
+4. Is δ = 0.5 image-AUROC points the right practical threshold
+   ([§4.2](#42-paired-comparisons-between-strategies))?
+5. Is N = 30 draws defensible to a reviewer, or should stage 1 target 50 at the
+   cost of stages 2–4?
