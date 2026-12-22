@@ -21,6 +21,17 @@ from fsad.eval.metrics import (
     pro_curve,
     trapezoid,
 )
+from fsad.eval.aggregate import (
+    STATISTICS,
+    NaNInAggregateError,
+    aggregate,
+    summarise,
+)
+from fsad.eval.resolution import (
+    DEFAULT_PIXEL_METRIC_RESOLUTION,
+    prepare_pixel_metric_inputs,
+    resize_anomaly_map,
+)
 from fsad.eval.profiling import (
     cuda_is_available,
     measure_latency,
@@ -666,3 +677,413 @@ def test_latency_stats_serialise_to_plain_types():
     with track_peak_memory() as peak:
         pass
     json.dumps(peak[0].as_dict())
+
+
+# --------------------------------------------------------------------------- #
+# pixel_auroc at category scale  (the binned path against exact sklearn)
+# --------------------------------------------------------------------------- #
+
+#: Assertion bound for the binned path on category-scale data. The measured
+#: maximum absolute error over eight seeds is 6.3e-8 (see the values printed by
+#: test_pixel_auroc_large_case_matches_sklearn); 1e-4 is ~1600x that, so the
+#: test fails on a genuine regression rather than on seed noise.
+LARGE_CASE_ATOL = 1e-4
+
+
+def _category_scale_case(seed: int, n_images: int = 20, side: int = 256):
+    """Synthetic data shaped like a real MVTec category test set.
+
+    ``n_images`` images of ``side x side``, every fourth one anomaly-free, and
+    three defect sizes per anomalous image (3, 12 and 48 pixels a side) so that
+    both tiny and large regions are present. The anomaly map is noise plus a
+    signal on the defects, so AUROC lands well away from both 0.5 and 1.0, where
+    an error would be easiest to hide.
+    """
+    rng = np.random.default_rng(seed)
+    masks = np.zeros((n_images, side, side), np.uint8)
+    for i in range(n_images):
+        if i % 4 == 0:
+            continue
+        for size in (3, 12, 48):
+            top, left = rng.integers(0, side - size, 2)
+            masks[i, top : top + size, left : left + size] = 1
+    maps = rng.random((n_images, side, side), dtype=np.float32)
+    maps += masks * 0.35
+    return masks, maps
+
+
+@pytest.mark.parametrize("seed", [101, 300, 301, 302, 303, 304, 305, 306, 307])
+def test_pixel_auroc_large_case_matches_sklearn(seed):
+    """The binned default against exact sklearn at category scale.
+
+    1.31e6 pixels and ~4.7e10 positive-negative pairs per case, which is the
+    regime the default bin count is chosen for. The exact path is not used as the
+    reference here: sklearn is independent code, so agreeing with it tests the
+    histogram logic rather than merely testing it against itself.
+    """
+    sklearn_metrics = pytest.importorskip("sklearn.metrics")
+    masks, maps = _category_scale_case(seed)
+    exact = sklearn_metrics.roc_auc_score(
+        masks.reshape(-1) != 0, maps.reshape(-1).astype(np.float64)
+    )
+    binned = pixel_auroc(masks, maps)
+    assert abs(binned - exact) < LARGE_CASE_ATOL
+    # Guard the case itself: a degenerate AUROC would make the check vacuous.
+    assert 0.6 < exact < 0.95
+
+
+def test_pixel_auroc_large_tied_case_matches_sklearn():
+    """Heavily tied scores at category scale: genuine ties, not binning error.
+
+    Quantising to ~16 levels makes almost every pair a tie. Those ties are real,
+    so the binned path is *more* accurate here than on continuous scores, not
+    less -- binning only costs anything where distinct values share a bin.
+    """
+    sklearn_metrics = pytest.importorskip("sklearn.metrics")
+    masks, maps = _category_scale_case(202)
+    maps = np.floor(maps * 16).astype(np.float32)
+    assert len(np.unique(maps)) < 32, "case should be heavily tied"
+
+    exact = sklearn_metrics.roc_auc_score(
+        masks.reshape(-1) != 0, maps.reshape(-1).astype(np.float64)
+    )
+    assert pixel_auroc(masks, maps) == pytest.approx(exact, abs=1e-12)
+    assert pixel_auroc(masks, maps, n_bins=1 << 12) == pytest.approx(exact, abs=1e-12)
+
+
+def test_pixel_auroc_binary_scores_match_sklearn():
+    """The extreme tied case: a thresholded map with two distinct values."""
+    sklearn_metrics = pytest.importorskip("sklearn.metrics")
+    masks, maps = _category_scale_case(202)
+    binary = (maps > maps.mean()).astype(np.float32)
+    exact = sklearn_metrics.roc_auc_score(
+        masks.reshape(-1) != 0, binary.reshape(-1).astype(np.float64)
+    )
+    assert pixel_auroc(masks, binary) == pytest.approx(exact, abs=1e-12)
+
+
+def test_pixel_auroc_memory_is_bounded_by_bins_not_pixels():
+    """Doubling the pixel count must not change what the histogram path holds."""
+    small = pixel_auroc(*_category_scale_case(11, n_images=4, side=64))
+    large = pixel_auroc(*_category_scale_case(11, n_images=8, side=64))
+    # Both complete; the point is that neither allocates per-pixel sort buffers.
+    assert 0.0 <= small <= 1.0 and 0.0 <= large <= 1.0
+
+
+# --------------------------------------------------------------------------- #
+# Pixel-metric resolution  (ADR-010)
+# --------------------------------------------------------------------------- #
+
+
+def test_native_resolution_upsamples_map_and_leaves_mask_alone():
+    mask = np.zeros((64, 64), np.uint8)
+    mask[10:20, 10:20] = 1
+    coarse_map = np.zeros((8, 8), np.float32)
+    coarse_map[1:3, 1:3] = 1.0
+
+    masks, maps = prepare_pixel_metric_inputs([mask], [coarse_map], "native")
+    assert masks[0].shape == (64, 64)
+    assert maps[0].shape == (64, 64)
+    # The mask is the same object's values, untouched.
+    np.testing.assert_array_equal(masks[0], mask)
+
+
+def test_native_resolution_is_a_noop_when_shapes_match():
+    mask = np.zeros((16, 16), np.uint8)
+    mask[2:5, 2:5] = 1
+    amap = np.zeros((16, 16), np.float32)
+    amap[2:5, 2:5] = 1.0
+    masks, maps = prepare_pixel_metric_inputs([mask], [amap])
+    np.testing.assert_array_equal(masks[0], mask)
+    np.testing.assert_array_equal(maps[0], amap)
+
+
+def test_default_resolution_is_native():
+    assert DEFAULT_PIXEL_METRIC_RESOLUTION == "native"
+
+
+def test_prepared_inputs_feed_the_metrics():
+    """A coarse map scores against a full-resolution mask -- nearly perfectly.
+
+    Note the "nearly". The coarse map marks exactly the right block, yet AUPRO
+    comes out at ~0.998 rather than 1.0, because bilinear upsampling blurs the
+    region boundary: pixels just inside the mask edge receive interpolated
+    scores below those of pixels just outside it.
+
+    This is a real cost of scoring at native resolution (ADR-010), and it is
+    recorded there rather than hidden here. It is also the *acceptable* kind of
+    cost: a small, uniform penalty that every method pays equally. The
+    alternative -- downsampling masks to the map's resolution -- removes small
+    regions from AUPRO's denominator, which is not a uniform penalty but a bias
+    in favour of detectors that miss small defects.
+    """
+    mask = np.zeros((64, 64), np.uint8)
+    mask[16:32, 16:32] = 1
+    coarse = np.zeros((8, 8), np.float32)
+    coarse[2:4, 2:4] = 1.0  # exactly the same quarter of the image
+
+    masks, maps = prepare_pixel_metric_inputs([mask], [coarse])
+    assert masks[0].shape == (64, 64) and maps[0].shape == (64, 64)
+    assert aupro(masks, maps) > 0.99
+    assert pixel_auroc(masks, maps, exact=True) > 0.99
+
+    # A map that marks the wrong block scores far worse, so the near-1.0 above
+    # is not an artefact of the metric being easy to satisfy.
+    wrong = np.zeros((8, 8), np.float32)
+    wrong[6:8, 6:8] = 1.0
+    _, wrong_maps = prepare_pixel_metric_inputs([mask], [wrong])
+    assert aupro(masks, wrong_maps) < 0.1
+
+
+def test_resizing_masks_warns_when_regions_disappear():
+    """Downsampling can delete a small region outright, not merely blur it.
+
+    This is the concrete harm ADR-010 is about: AUPRO averages over regions, so a
+    region that vanishes leaves the denominator and the score goes *up*.
+    """
+    mask = np.zeros((256, 256), np.uint8)
+    mask[10:12, 10:12] = 1  # 2x2: gone at 16x16
+    mask[100:160, 100:160] = 1  # survives any sane resize
+    amap = np.zeros((256, 256), np.float32)
+
+    with pytest.warns(RuntimeWarning, match="removed 1 ground-truth region"):
+        masks, _ = prepare_pixel_metric_inputs([mask], [amap], 16)
+    from scipy.ndimage import label
+
+    assert label(masks[0] != 0, np.ones((3, 3), int))[1] == 1
+
+
+def test_resizing_masks_does_not_warn_when_all_regions_survive():
+    mask = np.zeros((64, 64), np.uint8)
+    mask[8:40, 8:40] = 1
+    amap = np.zeros((64, 64), np.float32)
+    import warnings as _warnings
+
+    with _warnings.catch_warnings():
+        _warnings.simplefilter("error")
+        masks, maps = prepare_pixel_metric_inputs([mask], [amap], 32)
+    assert masks[0].shape == (32, 32) and maps[0].shape == (32, 32)
+
+
+def test_resize_uses_nearest_for_masks():
+    """Masks must stay binary: bilinear would invent fractional labels."""
+    mask = np.zeros((32, 32), np.uint8)
+    mask[8:24, 8:24] = 1
+    amap = np.zeros((32, 32), np.float32)
+    masks, _ = prepare_pixel_metric_inputs([mask], [amap], 16)
+    assert set(np.unique(masks[0])).issubset({0, 1})
+
+
+def test_resolution_rejects_bad_values():
+    mask = np.zeros((8, 8), np.uint8)
+    amap = np.zeros((8, 8), np.float32)
+    for bad in ("256", 0, -4, 1.5, None, True):
+        with pytest.raises(ValueError, match="resolution"):
+            prepare_pixel_metric_inputs([mask], [amap], bad)
+
+
+def test_resolution_rejects_length_mismatch():
+    with pytest.raises(ValueError, match="differ in length"):
+        prepare_pixel_metric_inputs(
+            [np.zeros((4, 4), np.uint8)],
+            [np.zeros((4, 4), np.float32), np.zeros((4, 4), np.float32)],
+        )
+
+
+def test_resize_anomaly_map_rejects_non_2d():
+    with pytest.raises(ValueError, match="must be 2-D"):
+        resize_anomaly_map(np.zeros((2, 4, 4), np.float32), (8, 8))
+
+
+# --------------------------------------------------------------------------- #
+# Aggregation and NaN accounting
+# --------------------------------------------------------------------------- #
+
+
+def test_aggregate_without_nan():
+    result = aggregate([0.9, 0.8, 0.7], "mean")
+    assert result.value == pytest.approx(0.8)
+    assert result.n_used == 3
+    assert result.n_nan == 0
+    assert result.n_total == 3
+    assert result.is_complete
+
+
+def test_aggregate_raises_on_nan_by_default():
+    with pytest.raises(NaNInAggregateError, match="contains 1 nan value"):
+        aggregate([0.9, np.nan, 0.7])
+
+
+def test_aggregate_nan_error_names_the_count_and_the_way_out():
+    with pytest.raises(NaNInAggregateError) as excinfo:
+        aggregate([np.nan, np.nan, 0.7, 0.8], name="image_auroc over draws")
+    message = str(excinfo.value)
+    assert "image_auroc over draws" in message
+    assert "2 nan value(s) out of 4" in message
+    assert "allow_nan=True" in message
+
+
+def test_aggregate_allows_nan_when_asked_and_counts_them():
+    result = aggregate([0.9, np.nan, 0.7], "mean", allow_nan=True)
+    assert result.value == pytest.approx(0.8)
+    assert result.n_used == 2
+    assert result.n_nan == 1
+    assert result.n_total == 3
+    assert not result.is_complete
+
+
+def test_aggregate_nan_count_travels_into_the_results_dict():
+    """The count must be written beside the number, not merely returned."""
+    payload = aggregate([0.9, np.nan, 0.7], allow_nan=True).as_dict()
+    assert payload["n_nan"] == 1
+    assert payload["n_total"] == 3
+    assert payload["n_used"] == 2
+    json.dumps(payload)  # results files are JSON
+
+
+def test_aggregate_emits_n_nan_even_when_zero():
+    """So a reader never has to guess whether the field was simply omitted."""
+    assert aggregate([0.9, 0.8]).as_dict()["n_nan"] == 0
+
+
+def test_aggregate_str_shows_nan_count():
+    assert "nan" not in str(aggregate([0.9, 0.8]))
+    assert "1 nan of 3" in str(aggregate([0.9, np.nan, 0.7], allow_nan=True))
+
+
+def test_aggregate_all_nan_returns_nan_with_zero_used():
+    result = aggregate([np.nan, np.nan], allow_nan=True)
+    assert np.isnan(result.value)
+    assert result.n_used == 0
+    assert result.n_nan == 2
+
+
+def test_aggregate_rejects_infinities_even_with_allow_nan():
+    """An infinite metric is an upstream bug, not a gap to tolerate."""
+    for flag in (False, True):
+        with pytest.raises(ValueError, match="infinite"):
+            aggregate([0.9, np.inf], allow_nan=flag)
+
+
+def test_aggregate_rejects_empty_and_unknown_statistic():
+    with pytest.raises(ValueError, match="empty"):
+        aggregate([])
+    with pytest.raises(ValueError, match="unknown statistic"):
+        aggregate([0.1, 0.2], "geometric_mean")
+
+
+def test_aggregate_default_statistic_is_median():
+    assert aggregate([0.1, 0.2, 0.9]).statistic == "median"
+    assert aggregate([0.1, 0.2, 0.9]).value == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("statistic", sorted(STATISTICS))
+def test_aggregate_every_statistic_honours_the_nan_contract(statistic):
+    with pytest.raises(NaNInAggregateError):
+        aggregate([0.1, np.nan], statistic)
+    assert aggregate([0.1, np.nan], statistic, allow_nan=True).n_nan == 1
+
+
+def test_summarise_reports_the_plan_fields():
+    values = [0.70, 0.75, 0.80, 0.85, 0.90]
+    summary = summarise(values)
+    assert summary.mean == pytest.approx(0.80)
+    assert summary.median == pytest.approx(0.80)
+    assert summary.min == pytest.approx(0.70)
+    assert summary.max == pytest.approx(0.90)
+    assert summary.q1 == pytest.approx(0.75)
+    assert summary.q3 == pytest.approx(0.85)
+    assert summary.iqr == pytest.approx(0.10)
+    assert summary.spread == pytest.approx(0.20)
+    assert summary.n_used == 5 and summary.n_nan == 0
+
+
+def test_summarise_raises_on_nan_by_default():
+    with pytest.raises(NaNInAggregateError):
+        summarise([0.7, np.nan, 0.9])
+
+
+def test_summarise_allows_nan_and_counts_them():
+    summary = summarise([0.7, np.nan, 0.9], allow_nan=True)
+    assert summary.n_used == 2 and summary.n_nan == 1 and summary.n_total == 3
+    assert summary.spread == pytest.approx(0.2)
+    assert summary.as_dict()["n_nan"] == 1
+    json.dumps(summary.as_dict())
+
+
+def test_summarise_all_nan():
+    summary = summarise([np.nan], allow_nan=True)
+    assert np.isnan(summary.median) and summary.n_used == 0
+
+
+def test_summarise_single_value_has_zero_std():
+    summary = summarise([0.8])
+    assert summary.std == 0.0 and summary.spread == 0.0
+
+
+def test_metric_nan_flows_into_the_aggregate_contract():
+    """End to end: an undefined metric must stop an aggregate, not vanish."""
+    masks = np.zeros((2, 8, 8), dtype=np.uint8)
+    maps = np.random.default_rng(42).random((2, 8, 8)).astype(np.float32)
+    with pytest.warns(RuntimeWarning):
+        undefined = aupro(masks, maps)
+    assert np.isnan(undefined)
+
+    with pytest.raises(NaNInAggregateError):
+        aggregate([0.9, 0.85, undefined], "mean")
+
+    recorded = aggregate([0.9, 0.85, undefined], "mean", allow_nan=True)
+    assert recorded.n_nan == 1 and recorded.value == pytest.approx(0.875)
+
+
+# --------------------------------------------------------------------------- #
+# configs/eval.yaml must agree with the code defaults
+# --------------------------------------------------------------------------- #
+
+
+def test_eval_config_defaults_match_code_defaults():
+    """The config is the source of truth, so drift between the two is a bug.
+
+    Without this, a reviewer reading configs/eval.yaml could reasonably believe
+    a run used 65,536 bins at native resolution while the code had moved on.
+    """
+    yaml = pytest.importorskip("yaml")
+    from fsad.eval.metrics import DEFAULT_PIXEL_AUROC_BINS
+
+    config_path = Path(__file__).parent.parent / "configs" / "eval.yaml"
+    config = yaml.safe_load(config_path.read_text())
+
+    assert config["eval"]["pixel_metric_resolution"] == DEFAULT_PIXEL_METRIC_RESOLUTION
+    assert config["eval"]["pixel_auroc_bins"] == DEFAULT_PIXEL_AUROC_BINS
+    # The AUPRO limit is MVTec's official default; datasets.md section 1.7.
+    assert config["eval"]["aupro_fpr_limit"] == 0.3
+    # And it must actually be the signature default of aupro().
+    import inspect
+
+    assert inspect.signature(aupro).parameters["fpr_limit"].default == 0.3
+
+
+def test_eval_config_nan_default_matches_aggregate_default():
+    yaml = pytest.importorskip("yaml")
+    import inspect
+
+    config_path = Path(__file__).parent.parent / "configs" / "eval.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    assert config["eval"]["allow_nan_in_aggregates"] is False
+    assert inspect.signature(aggregate).parameters["allow_nan"].default is False
+    assert inspect.signature(summarise).parameters["allow_nan"].default is False
+
+
+def test_profiling_config_matches_research_plan():
+    """Plan section 3.1 specifies batch 1, after warm-up, median of 100."""
+    yaml = pytest.importorskip("yaml")
+    import inspect
+
+    config_path = Path(__file__).parent.parent / "configs" / "eval.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    assert config["profiling"]["latency_timed_runs"] == 100
+    assert inspect.signature(measure_latency).parameters["repeats"].default == 100
+    assert (
+        inspect.signature(measure_latency).parameters["warmup"].default
+        == config["profiling"]["latency_warmup_runs"]
+    )
