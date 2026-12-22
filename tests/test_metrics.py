@@ -29,6 +29,9 @@ from fsad.eval.aggregate import (
 )
 from fsad.eval.resolution import (
     DEFAULT_PIXEL_METRIC_RESOLUTION,
+    LITERATURE_CONVENTION,
+    PATCHCORE_CROP,
+    PATCHCORE_RESIZE,
     prepare_pixel_metric_inputs,
     resize_anomaly_map,
 )
@@ -1087,3 +1090,154 @@ def test_profiling_config_matches_research_plan():
         inspect.signature(measure_latency).parameters["warmup"].default
         == config["profiling"]["latency_warmup_runs"]
     )
+
+
+# --------------------------------------------------------------------------- #
+# The literature-convention setting  (ADR-010, secondary)
+# --------------------------------------------------------------------------- #
+
+
+def test_patchcore_convention_geometry():
+    """resize 256 then centre-crop 224, applied to mask and map alike."""
+    mask = np.zeros((1024, 1024), np.uint8)
+    mask[400:600, 400:600] = 255
+    amap = np.zeros((32, 32), np.float32)
+
+    with pytest.warns(RuntimeWarning, match="literature-convention"):
+        masks, maps = prepare_pixel_metric_inputs([mask], [amap], LITERATURE_CONVENTION)
+
+    assert masks[0].shape == (PATCHCORE_CROP, PATCHCORE_CROP)
+    assert maps[0].shape == (PATCHCORE_CROP, PATCHCORE_CROP)
+    assert PATCHCORE_RESIZE == 256 and PATCHCORE_CROP == 224
+
+
+def test_patchcore_convention_keeps_masks_binary():
+    """PatchCore's astype(int) truncation leaves only values that reach 1.0."""
+    mask = np.zeros((256, 256), np.uint8)
+    mask[64:192, 64:192] = 255
+    amap = np.zeros((16, 16), np.float32)
+    with pytest.warns(RuntimeWarning):
+        masks, _ = prepare_pixel_metric_inputs([mask], [amap], LITERATURE_CONVENTION)
+    assert set(np.unique(masks[0])).issubset({0, 1})
+    assert masks[0].sum() > 0
+
+
+def test_patchcore_convention_discards_the_image_border():
+    """A defect in the border band is cropped away entirely.
+
+    Going from a 256 resize to a 224 centre crop drops 16 pixels on each edge,
+    about 12.5% of each axis. This is the concrete reason a PatchCore-convention
+    number is a sanity check and not a result: a defect can be removed from the
+    evaluation by geometry alone.
+    """
+    # The crop keeps rows 16..239 of the 256-resized image, which for a 1024
+    # image is original rows 64..959. A region below row 64 is discarded.
+    corner = np.zeros((1024, 1024), np.uint8)
+    corner[8:40, 8:40] = 255
+    middle = np.zeros((1024, 1024), np.uint8)
+    middle[480:544, 480:544] = 255
+    amap = np.zeros((32, 32), np.float32)
+
+    with pytest.warns(RuntimeWarning, match="removed 1 ground-truth region"):
+        masks, _ = prepare_pixel_metric_inputs([corner], [amap], LITERATURE_CONVENTION)
+    assert masks[0].sum() == 0, "a border defect should be cropped away"
+
+    with pytest.warns(RuntimeWarning):
+        masks, _ = prepare_pixel_metric_inputs([middle], [amap], LITERATURE_CONVENTION)
+    assert masks[0].sum() > 0, "a central defect should survive"
+
+
+@pytest.mark.parametrize(
+    "side,height,width,survives",
+    [
+        (1024, 60, 60, True),   # solid block: survives
+        (900, 60, 60, True),
+        (1024, 4, 60, True),    # thin but above the reduction factor
+        (1024, 2, 60, False),   # 2px line at 1024 -> gone
+        (900, 2, 60, False),
+        (900, 5, 5, True),      # survives, reduced to a single pixel
+    ],
+)
+def test_patchcore_convention_loses_thin_regions(side, height, width, survives):
+    """Small and thin regions vanish; solid blocks mostly do not.
+
+    Measured, and it corrects an assumption: the earlier expectation was that the
+    bilinear resize plus `>= 1` truncation erodes *every* region's boundary. It
+    does not. With an exact 4x reduction (1024 -> 256) a solid block keeps its
+    full scaled area. What actually disappears is anything thinner than the
+    reduction factor -- and for AUPRO, which weights regions equally, that is the
+    more damaging loss, because a vanished scratch leaves the denominator.
+    """
+    mask = np.zeros((side, side), np.uint8)
+    mask[side // 2 : side // 2 + height, side // 2 : side // 2 + width] = 255
+    amap = np.zeros((32, 32), np.float32)
+
+    with pytest.warns(RuntimeWarning):
+        masks, _ = prepare_pixel_metric_inputs([mask], [amap], LITERATURE_CONVENTION)
+    assert bool(masks[0].sum() > 0) is survives
+
+
+@pytest.mark.parametrize("side", [700, 840, 900, 1000, 1024])
+def test_patchcore_convention_scales_solid_blocks_by_area(side):
+    """A solid block keeps ~its area scaled to the 256 grid, not the 224 crop.
+
+    The crop does not rescale, so the governing factor is 256/side. Measured
+    ratios across MVTec's actual side lengths fall in 0.95-1.01.
+    """
+    block = 60
+    mask = np.zeros((side, side), np.uint8)
+    mask[side // 2 : side // 2 + block, side // 2 : side // 2 + block] = 255
+    amap = np.zeros((32, 32), np.float32)
+
+    with pytest.warns(RuntimeWarning):
+        masks, _ = prepare_pixel_metric_inputs([mask], [amap], LITERATURE_CONVENTION)
+    predicted = (block * PATCHCORE_RESIZE / side) ** 2
+    assert 0.9 < masks[0].sum() / predicted < 1.1
+
+
+def test_patchcore_convention_warns_every_time():
+    """The label must reach the log, not depend on being remembered."""
+    mask = np.zeros((256, 256), np.uint8)
+    mask[100:150, 100:150] = 255
+    amap = np.zeros((16, 16), np.float32)
+    for _ in range(2):
+        with pytest.warns(RuntimeWarning, match="baseline sanity checks"):
+            prepare_pixel_metric_inputs([mask], [amap], LITERATURE_CONVENTION)
+
+
+def test_native_is_not_the_literature_convention():
+    """The two settings must give different numbers, or the distinction is moot."""
+    rng = np.random.default_rng(77)
+    mask = np.zeros((512, 512), np.uint8)
+    mask[200:280, 200:280] = 255
+    # Border region: survives native, cropped away at 224. The crop keeps rows
+    # 16..239 of the 256-resized image, i.e. original rows 32..479 of 512, so the
+    # region must sit below row 32 to vanish.
+    mask[6:26, 6:26] = 255
+    amap = rng.random((32, 32)).astype(np.float32)
+
+    nat_masks, nat_maps = prepare_pixel_metric_inputs([mask], [amap], "native")
+    with pytest.warns(RuntimeWarning):
+        lit_masks, lit_maps = prepare_pixel_metric_inputs(
+            [mask], [amap], LITERATURE_CONVENTION
+        )
+
+    from scipy.ndimage import label
+
+    structure = np.ones((3, 3), dtype=int)
+    assert label(nat_masks[0] != 0, structure)[1] == 2
+    assert label(lit_masks[0] != 0, structure)[1] == 1
+    assert aupro(nat_masks, nat_maps) != pytest.approx(
+        aupro(lit_masks, lit_maps), abs=1e-6
+    )
+
+
+def test_eval_config_documents_the_literature_convention():
+    yaml = pytest.importorskip("yaml")
+    config_text = (
+        Path(__file__).parent.parent / "configs" / "eval.yaml"
+    ).read_text()
+    assert "patchcore_224" in config_text
+    config = yaml.safe_load(config_text)
+    # The default must remain the primary setting.
+    assert config["eval"]["pixel_metric_resolution"] == "native"

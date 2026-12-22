@@ -12,10 +12,22 @@ eval:
   #           numbers are directly checkable against MVTec's official scorer,
   #           which requires maps at the dataset's own image size.
   #
+  #   patchcore_224
+  #           The literature convention, reproducing PatchCore's repository
+  #           exactly: resize 256, centre-crop 224, applied to the MASK as well,
+  #           with its `astype(int)` truncation. Baseline sanity checks against
+  #           published numbers ONLY, and always labelled as such. Note the crop
+  #           discards ~12.5% of each axis and the truncation erodes regions.
+  #           No equivalent is needed for AnomalyDINO: its code already
+  #           evaluates at native resolution.
+  #
   #   <int>   resize BOTH to <int> x <int>, masks by nearest neighbour. Lossy:
   #           small ground-truth regions can disappear, and AUPRO averages over
   #           regions, so a vanished defect leaves its denominator and the score
   #           rises. Sensitivity checks only, never a headline number.
+  #
+  # native is the PRIMARY setting for every reported result. The other two are
+  # secondary and must never appear as a headline number.
   pixel_metric_resolution: native
 
   # AUPRO integration limit on the false-positive rate. 0.3 is the default in
