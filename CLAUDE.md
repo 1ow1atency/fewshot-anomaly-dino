@@ -19,6 +19,17 @@ stop and say so rather than quietly working around it.
   A number without that provenance does not get written down.
 - If a number is not yet measured, write `TBD` — never a guess, and never a
   figure copied from a paper and presented as ours.
+- **Undefined metric values are never averaged away.** Metrics return `nan` when
+  a quantity is undefined, so one degenerate cell cannot abort a long sweep.
+  Every aggregate of a headline metric therefore goes through
+  [`fsad.eval.aggregate`](src/fsad/eval/aggregate.py), which **counts the `nan`
+  values and raises** unless the caller passes `allow_nan=True`. When it is
+  passed, the `nan` count is written into the results file next to the number
+  and must be reported alongside it. "Mean over 30 draws" and "mean over the 27
+  draws that produced a value" are different numbers; reporting the second as
+  the first is the kind of quiet error rule 1 exists to prevent. Never reach for
+  `numpy.nanmean`, which drops them silently, or plain `numpy.mean`, which
+  poisons the whole result.
 
 ## 2. Experimental hygiene
 
