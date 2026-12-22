@@ -1,0 +1,28 @@
+# Pre-registered MVTec AD category split.  DO NOT EDIT.
+#
+# Fixed before any experiment was run, by the rule below, and recorded in
+# docs/research_plan.md section 2.3. Its value depends entirely on not having
+# been chosen after looking at results, so it must never be rebalanced -- see
+# ADR-004 in docs/decisions.md, which accepts the resulting difficulty skew as
+# pre-registered.
+#
+# fsad.data.splits re-derives the split from the rule every time this file is
+# loaded and refuses to proceed if the two disagree, so an edit here fails loudly
+# rather than silently changing which categories are held out.
+#
+# DEV      : configuration selection. Test labels may be read (research plan 2.1).
+# HELD-OUT : scored once, with the DEV-chosen configuration (research plan 2.3).
+
+dataset: mvtec_ad
+
+rule: >-
+  Partition the 15 categories into 5 textures and 10 objects. Sort each group
+  alphabetically. Assign alternately, starting with DEV.
+
+dev:
+  textures: [carpet, leather, wood]
+  objects: [bottle, capsule, metal_nut, screw, transistor]
+
+held_out:
+  textures: [grid, tile]
+  objects: [cable, hazelnut, pill, toothbrush, zipper]
