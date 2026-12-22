@@ -31,7 +31,7 @@ run or reported, the constraint is repeated in
 | ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | **Decided** |
 | ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | **Decided** |
 | ADR-010 | Pixel metrics are computed at native ground-truth resolution | **Decided** |
-| ADR-011 | How a seed becomes a support set | **Decided** |
+| ADR-011 | How a seed becomes a support set (amended 2026-12-23: AnomalyDINO slice for sanity checks only) | **Decided** |
 | ADR-012 | Committed manifests; dirty-tree output never backs a reported result | **Decided** |
 | ADR-013 | Backbone weights: sources, pins and licences | **Decided** |
 | ADR-014 | Patch-kNN conventions, augmentation, and deviations from AnomalyDINO / PatchCore | **Decided** |
@@ -141,19 +141,52 @@ numbers are set beside published ones.
      source of truth for a run.
    - *Pending.* Until the check is run, the fp16 effect is **TBD**.
 
-**Sanity check.** `configs/fewshot/anomalydino_default.yaml` (purpose
-`sanity_check`) is AnomalyDINO's default setting: ViT-S/14, 448, their masking
-table, their rotation augmentation, their scoring. It caches features in
-float32, as their in-memory features are. It exists to check that our MVTec AD
-numbers land near the ones AnomalyDINO publishes for that setting (their
-`README.md:94-96`). It is not a cell of the plan. Remaining differences from
-their code:
+**Sanity check** (amended 2026-12-23). Two configs with purpose
+`sanity_check` reproduce the setting of AnomalyDINO's published MVTec AD
+few-shot table (arXiv 2405.14529v3, Table 2):
+`configs/fewshot/anomalydino_default.yaml` for its "AnomalyDINO-S (448)" rows
+and `anomalydino_default_672.yaml` for its "AnomalyDINO-S (672)" rows. They are
+not cells of the plan. Each part of the setting was checked against both the
+paper and the code at dd35b0f:
 
-- **Support images.** Ours are seeded draws (ADR-011); theirs are the sorted
-  file list sliced by seed, `list_images(...)[seed*k:(seed+1)*k]`
-  (`src/detection.py:76`), over seeds 0–2.
+| Part of the setting | Paper (v3) | Code / README at dd35b0f | Our configs |
+|---|---|---|---|
+| Backbone | ViT-S, sec. 4 "Defaults" | `run_anomalydino.py:19` | `dinov2_vits14` |
+| Resolution (smaller edge) | 448 and 672, sec. 4 "Defaults"; both rows in Table 2 | default 448, `run_anomalydino.py:25`; both rows in `README.md:96-97` | 448 and 672 (two configs) |
+| Rotation | "agnostic", the main paper's focus: sec. 3.2 and sec. 4 "Defaults" | `--preprocess agnostic` default, `run_anomalydino.py:23`; every object rotated, `src/utils.py:164-165` | `rotation: agnostic` |
+| Masking | Table 8 (appendix C.1): capsule, hazelnut, pill, screw, toothbrush | `src/utils.py:129-144`, the same five | `masking: anomalydino_table` |
+| Support images masked | no | `--mask_ref_images` default False, `run_anomalydino.py:41` | no |
+| Distance and image score | cosine; mean of the 1% highest patch distances, sec. 3.1 | `L2_normalized`, `run_anomalydino.py:31`; k = 1, `:33` | `cosine`, `mean_top1p`, k = 1 |
+| Shots | k ∈ {1, 2, 4, 8, 16}, sec. 4.1 and Table 2 | `--shots 1 2 4 8 16`, `README.md:53` | `run.k`, one cell per file |
+| Runs and support images | 3 runs; first, second, third k train samples, sec. 4 footnote 4 | `--num_seeds 3`, `README.md:53`; slice at `src/detection.py:76` | `support.strategy: anomalydino_slice`, `run.seed` ∈ {0, 1, 2} (ADR-011 amendment) |
+
+**Outcome of the check.** Before this amendment, `anomalydino_default.yaml`
+matched the 448 rows in everything but the support images. The 672 rows had no
+config, so `anomalydino_default_672.yaml` was added; a test keeps it identical
+to the 448 config apart from the resolution. AnomalyDINO publishes the 448
+figures twice: in the paper's Table 2 and in the README table at dd35b0f. The
+standard deviation of at least the 1-shot 448 entry differs between the two, so
+the README table appears to come from separate runs. Both are theirs and
+neither is copied here. Our results are **TBD**.
+
+**Cost of 672 (CLAUDE.md §4).** At 672 an MVTec image is a 48 × 48 grid of
+384-d features: 3.54 MB in float32. The per-category cache holds every
+`train/good` and test image, which is 18.9 GB over all 5,354 MVTec AD images,
+against 8.4 GB at 448. The largest memory bank in the grid is
+16 images × 8 rotations × 2,304 patches = 294,912 patches. That is 0.45 GB in
+float32, and the kNN search is chunked. The cost is justified only because the
+published table has a 672 row to compare against. No experiment uses 672.
+Running it on Kaggle needs the per-category cache cleared as it goes, or the
+disk quota checked first; neither has been verified.
+
+**Remaining differences from their code:**
+
 - **Decoding.** We use PIL, they use OpenCV. Identical for MVTec's PNGs.
 - **PCA solver.** See item 8.
+- **Short slices.** A slice past the end of the pool is refused, not shortened
+  (ADR-011 amendment). It does not arise on MVTec AD for the published grid:
+  the largest slice ends at image 48, and the smallest `train/good` pool
+  (toothbrush) holds 60.
 
 **Not verified.** AnomalyDINO decodes with OpenCV
 (`cv2.imread(..., IMREAD_COLOR)`, then BGR to RGB, `src/detection.py:89,150`).
@@ -314,7 +347,8 @@ fitted scorers, which are large and fully regenerable.
 **Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, all three
 parts approved as written: the entropy mixes in dataset and category but not
 strategy or `k`; supports are nested across `k`; the permutation is built from
-the raw PCG64 bitstream). Implemented in
+the raw PCG64 bitstream). **Amended 2026-12-23** (approved by Ali Ekram): one
+exception for sanity checks, at the end of this entry. Implemented in
 [`fsad.data.sampling`](../src/fsad/data/sampling.py).
 
 **Context.** [research_plan.md §2.6](research_plan.md) fixes the seeds
@@ -372,6 +406,57 @@ invalidates the comparison with earlier draws and requires a new ADR.
 which categories ran first. *Independent draws per `k`*: also valid, but it
 throws away the pairing across `k` for no benefit. *Seed-only entropy*: rejected
 for the cross-category correlation described above.
+
+### Amendment, 2026-12-23: AnomalyDINO's slice selection, for sanity checks only
+
+**Decision.** One support strategy does not follow the scheme above:
+`anomalydino_slice` (`AnomalyDINOSliceStrategy`). It is allowed **only** in
+runs whose config has `purpose: sanity_check`.
+
+- **What it does.** It takes the category's `train/good` file names, sorted with
+  Python's `sorted()`, and returns the slice `[seed*k:(seed+1)*k]`, where `seed`
+  is AnomalyDINO's run index (0, 1, 2). This is
+  `list_images(folder)[seed*k:(seed+1)*k]` at AnomalyDINO dd35b0f
+  (`src/detection.py:76`, with `list_images` at `src/utils.py:30-32`). The paper
+  states the same in section 4, footnote 4 (arXiv 2405.14529v3): the three runs
+  use "the first k, second k and third k train samples".
+- **What it does not use.** It ignores the seeded candidate order, so it is
+  neither random nor nested across `k`.
+- **Two deliberate differences from their code.**
+  - A slice that runs past the end of the pool is refused. AnomalyDINO warns
+    and continues with fewer than k images (`src/detection.py:80-81`), which is
+    no longer a k-shot run.
+  - Repeated file names in a pool are refused.
+
+**Why the exception.** The sanity check exists to compare our implementation
+with AnomalyDINO's published MVTec AD table. With our seeded draws, a gap
+between our numbers and theirs could come from the code or from the choice of
+support images. With their exact images, it can only come from the code (and
+the differences listed in ADR-014). The fixed slices make poor experimental
+draws, for the reasons the main decision gives: they are the same positions in
+every category, and they do not sample the pool. So they are kept out of
+everything else.
+
+**How it is kept out of experiments.**
+
+- **The strategy refuses.** Its constructor refuses every purpose but
+  `sanity_check`. The pipeline builds it from the config before anything is
+  read or written, so an experiment config that asks for it stops before any
+  manifest, feature or result exists. A test covers every shipped
+  non-sanity config.
+- **Aggregation refuses.** `aggregate_results` / `summarise_results` refuse
+  records of different purposes unless the caller passes
+  `allow_mixed_purposes=True`, and the result is then labelled `"mixed"`.
+  They never let `sanity_check` or `precision_check` records into an aggregate
+  with `experiment` records, even with that flag.
+- **Records say where they came from.** Manifests record
+  `strategy: anomalydino_slice` and a `seed_scheme` naming the slice, and they
+  live under their own file names (`k{K}_anomalydino_slice_seed{S}.json`). No
+  record can be mistaken for a random draw.
+
+**Commits us to.** The seeds 1000–1029 and the scheme above remain the only
+source of supports for experiments, baselines and precision checks. A new
+exception requires a new amendment.
 
 ---
 

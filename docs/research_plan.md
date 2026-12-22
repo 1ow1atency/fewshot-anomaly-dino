@@ -401,7 +401,8 @@ column is labelled `ORACLE — uses test labels, not achievable in deployment`.
 
 - AnomalyDINO's published ± std comes from the first-k/second-k/third-k training
   slices (Section 4, "Evaluation Metrics", footnote 4, p. 6 of v3), **not** from
-  random draws. Any side-by-side with our figures states this.
+  random draws. Any side-by-side with our figures states this. Our sanity-check
+  configs use the same slices (ADR-011 amendment); our experiments never do.
 - "k-shot" is not consistently defined across papers; VisionAD argues it should
   count samples rather than images. We count **images**, and say so.
 
@@ -527,12 +528,21 @@ after the freeze in [§2.4](#24-freezing-before-visa).
 
 Runs that are **not cells of this design**, and never enter its analysis:
 
-- **Sanity check, before stage 1:** `configs/fewshot/anomalydino_default.yaml`,
-  AnomalyDINO's own default setting (their masking table, their rotation
-  augmentation, resolution 448). Its MVTec AD numbers should land near the ones
-  AnomalyDINO publishes for that setting. If they do not, the pipeline is
-  investigated before stage 1 is trusted. Their figures stay theirs and are
-  never reported as ours.
+- **Sanity check, before stage 1:** `configs/fewshot/anomalydino_default.yaml`
+  and `anomalydino_default_672.yaml`. Together they are the setting of
+  AnomalyDINO's published MVTec AD few-shot table (arXiv 2405.14529v3, Table 2):
+  - ViT-S/14 at 448 and at 672;
+  - their "agnostic" preprocessing, i.e. their masking table and rotation of
+    every support image;
+  - k ∈ {1, 2, 4, 8, 16};
+  - three runs whose support images are the first, second and third k
+    `train/good` file names. These use AnomalyDINO's slice selection, which
+    only sanity checks may use (ADR-011 amendment). Their run indices 0–2
+    take the place of the seeds 1000–1029 of §2.6.
+
+  Our MVTec AD numbers should land near the ones AnomalyDINO publishes for
+  that setting. If they do not, the pipeline is investigated before stage 1
+  is trusted. Their figures stay theirs and are never reported as ours.
 - **Baseline, alongside stage 2:** `configs/fewshot/wrn50_256_patchcore_baseline.yaml`,
   WideResNet-50 with PatchCore's own scoring.
 - **Precision check, on the first real run:**
@@ -541,8 +551,12 @@ Runs that are **not cells of this design**, and never enter its analysis:
   (ADR-014).
 
 Every results file records its `purpose` (`experiment`, `baseline`,
-`sanity_check`, `precision_check`), so these runs cannot be mixed into the
-design's aggregates by accident.
+`sanity_check`, `precision_check`). The aggregation code
+(`fsad.eval.aggregate.aggregate_results` / `summarise_results`) refuses records
+of different purposes unless mixing is explicitly allowed. Even then, it never
+puts `sanity_check` or `precision_check` records into an aggregate with
+`experiment` records. These runs therefore cannot enter the design's
+aggregates.
 
 ### 5.3 Which factors to cut, and why
 
