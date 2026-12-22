@@ -129,6 +129,11 @@ random, K-means medoids, greedy coreset.*
 
 ---
 
+> **Dataset facts** — category names, per-category counts, folder layouts,
+> licences and how to obtain each dataset are verified in
+> [datasets.md](datasets.md). The split rule in §2.3 below is confirmed there
+> against MVTec's official directory names.
+
 ## 2. Protocol
 
 ### 2.1 What each split may be used for

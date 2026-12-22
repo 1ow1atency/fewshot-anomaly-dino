@@ -39,6 +39,18 @@ approved by the project author. It states which splits may be used for
 what, and why MVTec AD can only be a development set while VisA is the single
 frozen transfer test.
 
+[docs/datasets.md](docs/datasets.md) surveys MVTec AD and VisA in full, with
+MVTec LOCO AD and MVTec AD 2 covered briefly as stretch goals. Every category
+name, image count, folder layout and licence there is verified against an
+official page, paper, evaluation script or download header, and each is marked
+with where it came from; what could not be verified is listed as TBD rather than
+filled in. It also records what the datasets' licences permit this public
+repository to show, which differs between MVTec (CC BY-NC-SA 4.0) and VisA
+(CC BY 4.0).
+
+[docs/decisions.md](docs/decisions.md) is the decision log: what was decided,
+what forced it, and what it commits the project to.
+
 ## Setup
 
 Primary platform is the Kaggle notebook image (**Python 3.13**); Google Colab
