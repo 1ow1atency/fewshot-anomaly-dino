@@ -278,10 +278,10 @@ def test_cache_builds_once_and_reloads(fake_mvtec, tmp_path):
     samples = _samples(fake_mvtec)
     ext = TinyExtractor(supports_masking=True)
     c1, built1 = build_or_load(samples, ext, PRE, cache_root=tmp_path, dataset="mvtec_ad",
-                               category="bottle", masking_cfg=MASKING, provenance=CLEAN)
+                               category="bottle", dtype="float16", masking_cfg=MASKING, provenance=CLEAN)
     calls = ext.calls
     c2, built2 = build_or_load(samples, ext, PRE, cache_root=tmp_path, dataset="mvtec_ad",
-                               category="bottle", masking_cfg=MASKING, provenance=CLEAN)
+                               category="bottle", dtype="float16", masking_cfg=MASKING, provenance=CLEAN)
     assert built1 and not built2 and ext.calls == calls == len(samples)
     assert c1.directory == c2.directory
     assert np.load(c1.directory / "features.npy").dtype == np.float16
@@ -289,7 +289,7 @@ def test_cache_builds_once_and_reloads(fake_mvtec, tmp_path):
     meta = c2.metadata
     assert meta["n_images"] == len(samples) and meta["dtype"] == "float16"
     assert meta["git_commit"] == "c" * 40 and meta["exploratory"] is False
-    assert meta["fingerprint"] == cache_fingerprint(ext, PRE, MASKING)[0]
+    assert meta["fingerprint"] == cache_fingerprint(ext, PRE, MASKING, dtype="float16")[0]
     assert set(c2.relpaths) == {s.relpath for s in samples}
 
     f = c2.get(samples[0].relpath)
@@ -303,7 +303,7 @@ def test_cached_features_and_masks_match_fresh_extraction(fake_mvtec, tmp_path):
     samples = _samples(fake_mvtec)
     ext = TinyExtractor(supports_masking=True)
     cache, _ = build_or_load(samples, ext, PRE, cache_root=tmp_path, dataset="mvtec_ad",
-                             category="bottle", masking_cfg=MASKING, provenance=CLEAN)
+                             category="bottle", dtype="float16", masking_cfg=MASKING, provenance=CLEAN)
     for s in samples[:3]:
         fresh = ext(torch.from_numpy(preprocess(s.image_path, PRE).array)[None])[0].reshape(-1, 6)
         got = cache.get(s.relpath)
@@ -318,9 +318,9 @@ def test_changed_settings_select_a_different_cache(fake_mvtec, tmp_path):
     samples = _samples(fake_mvtec)
     ext = TinyExtractor(supports_masking=False)
     a, _ = build_or_load(samples, ext, PRE, cache_root=tmp_path, dataset="mvtec_ad",
-                         category="bottle", masking_cfg=None, provenance=CLEAN)
+                         category="bottle", dtype="float16", masking_cfg=None, provenance=CLEAN)
     b, built = build_or_load(samples, ext, replace(PRE, interpolation="bicubic"), cache_root=tmp_path,
-                             dataset="mvtec_ad", category="bottle", masking_cfg=None, provenance=CLEAN)
+                             dataset="mvtec_ad", category="bottle", dtype="float16", masking_cfg=None, provenance=CLEAN)
     assert built and a.directory != b.directory
 
 
@@ -328,16 +328,16 @@ def test_changed_image_list_is_stale(fake_mvtec, tmp_path):
     samples = _samples(fake_mvtec)
     ext = TinyExtractor(supports_masking=False)
     build_or_load(samples, ext, PRE, cache_root=tmp_path, dataset="mvtec_ad", category="bottle",
-                  masking_cfg=None, provenance=CLEAN)
+                  dtype="float16", masking_cfg=None, provenance=CLEAN)
     with pytest.raises(StaleCacheError, match="different image list"):
         build_or_load(samples[1:], ext, PRE, cache_root=tmp_path, dataset="mvtec_ad",
-                      category="bottle", masking_cfg=None, provenance=CLEAN)
+                      category="bottle", dtype="float16", masking_cfg=None, provenance=CLEAN)
 
 
 def test_exploratory_cache_refused_by_clean_run(fake_mvtec, tmp_path):
     samples = _samples(fake_mvtec)
     ext = TinyExtractor(supports_masking=False)
-    kw = dict(cache_root=tmp_path, dataset="mvtec_ad", category="bottle", masking_cfg=None)
+    kw = dict(cache_root=tmp_path, dataset="mvtec_ad", category="bottle", dtype="float16", masking_cfg=None)
     build_or_load(samples, ext, PRE, provenance=EXPLORATORY, **kw)
     with pytest.raises(CacheProvenanceError):
         build_or_load(samples, ext, PRE, provenance=CLEAN, **kw)
@@ -349,8 +349,92 @@ def test_cache_argument_checks(fake_mvtec, tmp_path):
     samples = _samples(fake_mvtec)
     kw = dict(cache_root=tmp_path, dataset="mvtec_ad", category="bottle", provenance=CLEAN)
     with pytest.raises(ValueError, match="masking_cfg is required"):
-        build_or_load(samples, TinyExtractor(True), PRE, masking_cfg=None, **kw)
+        build_or_load(samples, TinyExtractor(True), PRE, dtype="float16", masking_cfg=None, **kw)
     with pytest.raises(ValueError, match="does not support masking"):
-        build_or_load(samples, TinyExtractor(False), PRE, masking_cfg=MASKING, **kw)
+        build_or_load(samples, TinyExtractor(False), PRE, dtype="float16", masking_cfg=MASKING, **kw)
     with pytest.raises(ValueError, match="duplicate"):
-        build_or_load(samples + samples[:1], TinyExtractor(False), PRE, masking_cfg=None, **kw)
+        build_or_load(samples + samples[:1], TinyExtractor(False), PRE, dtype="float16", masking_cfg=None, **kw)
+
+
+def test_float32_cache_stores_features_exactly(fake_mvtec, tmp_path):
+    """The float32 cache (ADR-014 precision check) holds the extraction unrounded."""
+    from fsad.data.preprocess import preprocess
+
+    samples = _samples(fake_mvtec)
+    ext = TinyExtractor(supports_masking=False)
+    kw = dict(cache_root=tmp_path, dataset="mvtec_ad", category="bottle", masking_cfg=None, provenance=CLEAN)
+    half, _ = build_or_load(samples, ext, PRE, dtype="float16", **kw)
+    full, built = build_or_load(samples, ext, PRE, dtype="float32", **kw)
+    assert built and half.directory != full.directory
+    assert full.metadata["dtype"] == "float32" and np.load(full.directory / "features.npy").dtype == np.float32
+    s = samples[0]
+    fresh = ext(torch.from_numpy(preprocess(s.image_path, PRE).array)[None])[0].reshape(-1, 6)
+    np.testing.assert_array_equal(full.get(s.relpath).features.numpy(), fresh.numpy())
+    with pytest.raises(ValueError, match="cache dtype"):
+        build_or_load(samples, ext, PRE, dtype="bfloat16", **kw)
+
+
+# ------------------------------------------------------- rotated support views
+
+from fsad.features.augment import ANOMALYDINO_ANGLES  # noqa: E402
+from fsad.features.cache import build_or_load_support_views  # noqa: E402
+
+
+def _support(fake_mvtec, n=2):
+    return MVTecAD(fake_mvtec.root).train_good("bottle")[:n]
+
+
+def test_support_views_build_once_then_reload(fake_mvtec, tmp_path):
+    support = _support(fake_mvtec)
+    ext = TinyExtractor(supports_masking=True)
+    kw = dict(angles=ANOMALYDINO_ANGLES, cache_root=tmp_path, dataset="mvtec_ad", category="bottle",
+              dtype="float16")
+    a = build_or_load_support_views(support, ext, PRE, provenance=CLEAN, **kw)
+    calls = ext.calls
+    b = build_or_load_support_views(support, ext, PRE, provenance=CLEAN, **kw)
+    assert (a.images_built, b.images_built) == (2, 0) and calls == ext.calls == 16
+    assert len(b.views) == 16 and b.n_views_per_image == 8 and a.directory == b.directory
+    assert all(v.fg_mask is None for v in b.views)                 # support views are never masked
+    assert b.entry_commits == ("c" * 40, "c" * 40)
+    for va, vb in zip(a.views, b.views):
+        assert torch.equal(va.features, vb.features)
+
+    # Lazily filled: a third image adds one entry and reuses the two cached ones.
+    c = build_or_load_support_views(_support(fake_mvtec, 3), ext, PRE, provenance=CLEAN, **kw)
+    assert c.images_built == 1 and len(c.views) == 24
+
+
+def test_unrotated_view_equals_the_plain_cache(fake_mvtec, tmp_path):
+    """Angle 0 goes through warpAffine too, and it is exact: the view equals the plain feature."""
+    support = _support(fake_mvtec)
+    ext = TinyExtractor(supports_masking=False)
+    plain, _ = build_or_load(support, ext, PRE, cache_root=tmp_path, dataset="mvtec_ad", category="bottle",
+                             dtype="float16", masking_cfg=None, provenance=CLEAN)
+    sv = build_or_load_support_views(support, ext, PRE, angles=ANOMALYDINO_ANGLES, cache_root=tmp_path,
+                                     dataset="mvtec_ad", category="bottle", dtype="float16", provenance=CLEAN)
+    for i, s in enumerate(support):
+        assert torch.equal(sv.views[8 * i].features, plain.get(s.relpath).features)
+        assert not torch.equal(sv.views[8 * i + 2].features, plain.get(s.relpath).features)
+
+
+def test_support_views_refuse_anything_but_train_good(fake_mvtec, tmp_path):
+    r = MVTecAD(fake_mvtec.root)
+    kw = dict(angles=ANOMALYDINO_ANGLES, cache_root=tmp_path, dataset="mvtec_ad", category="bottle",
+              dtype="float16", provenance=CLEAN)
+    for bad in (r.samples("bottle", "test")[0], [s for s in r.samples("bottle", "test") if s.label][0]):
+        with pytest.raises(ValueError, match="train/good only"):
+            build_or_load_support_views([bad], TinyExtractor(False), PRE, **kw)
+    assert not (tmp_path / "mvtec_ad").exists()
+
+
+def test_support_views_provenance_and_settings(fake_mvtec, tmp_path):
+    support = _support(fake_mvtec, 1)
+    ext = TinyExtractor(False)
+    kw = dict(cache_root=tmp_path, dataset="mvtec_ad", category="bottle", dtype="float16")
+    build_or_load_support_views(support, ext, PRE, angles=ANOMALYDINO_ANGLES, provenance=EXPLORATORY, **kw)
+    with pytest.raises(CacheProvenanceError):
+        build_or_load_support_views(support, ext, PRE, angles=ANOMALYDINO_ANGLES, provenance=CLEAN, **kw)
+    other = build_or_load_support_views(support, ext, PRE, angles=(0, 180), provenance=CLEAN, **kw)
+    assert other.images_built == 1 and len(other.views) == 2
+    with pytest.raises(ValueError, match="distinct"):
+        build_or_load_support_views(support, ext, PRE, angles=(0, 0), provenance=CLEAN, **kw)

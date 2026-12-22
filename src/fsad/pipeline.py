@@ -15,6 +15,18 @@ exploratory, a dirty or unknown working tree stops it there. The results file
 records ``git_commit``, ``git_dirty`` and ``exploratory``. A run with randomly
 initialised weights (``pretrained: false``, used by the smoke test) must be
 declared exploratory, so it can never back a reported number.
+
+Labels a run carries (all from the config, all written to the results file):
+
+- ``purpose``: one of :data:`PURPOSES`. Only ``experiment`` runs are cells of
+  the research plan. ``baseline`` is the PatchCore-faithful WideResNet
+  reference, ``sanity_check`` the reproduction of AnomalyDINO's published
+  setting, and ``precision_check`` the float32 counterpart of a float16 run.
+- ``detector.convention``: the scoring convention, checked against the
+  detector fields (``fsad.models.patch_knn.CONVENTIONS``).
+- ``detector.masking`` and ``augmentation.rotation``: policies, resolved per
+  category (``fsad.features.policy``). The results file records the policy, the
+  decision, and the table line it came from.
 """
 
 from __future__ import annotations
@@ -42,15 +54,19 @@ from fsad.eval.metrics import aupro, image_auroc, pixel_auroc
 from fsad.eval.profiling import MemoryStats, measure_latency, track_peak_memory
 from fsad.eval.resolution import prepare_pixel_metric_inputs
 from fsad.features.backbones import load_extractor
-from fsad.features.cache import build_or_load
+from fsad.features.cache import build_or_load, build_or_load_support_views
 from fsad.features.masking import MaskingConfig, dinov2_foreground_mask
-from fsad.models.patch_knn import DetectorConfig, PatchKNNDetector
+from fsad.features.policy import resolve_masking, resolve_rotation
+from fsad.models.patch_knn import DetectorConfig, PatchKNNDetector, check_convention
 from fsad.utils.provenance import repo_root, run_provenance, sha256_file, utc_now_iso
 from fsad.utils.seed import set_seed
 
-__all__ = ["RESULTS_SCHEMA_VERSION", "ResultsExistError", "run_fewshot"]
+__all__ = ["PURPOSES", "RESULTS_SCHEMA_VERSION", "ResultsExistError", "run_fewshot"]
 
-RESULTS_SCHEMA_VERSION = 1
+RESULTS_SCHEMA_VERSION = 2
+
+#: What a run is for (the config's ``purpose``); see the module docstring.
+PURPOSES: tuple[str, ...] = ("experiment", "baseline", "sanity_check", "precision_check")
 
 
 class ResultsExistError(FileExistsError):
@@ -105,6 +121,9 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
     config_path = _resolve(config_path)
     cfg = _load_yaml(config_path)
     run, feat_cfg, out_cfg = cfg["run"], cfg["features"], cfg["output"]
+    purpose = cfg["purpose"]
+    if purpose not in PURPOSES:
+        raise ValueError(f"purpose must be one of {PURPOSES}, got {purpose!r}")
     data_cfg_path = _resolve(cfg["data_config"])
     eval_cfg_path = _resolve(cfg["eval_config"])
     data_cfg = _load_yaml(data_cfg_path)["data"]
@@ -126,16 +145,23 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
     device = _device(run["device"])
 
     preprocess_cfg = PreprocessConfig.from_mapping(feat_cfg["preprocess"])
-    detector_cfg = DetectorConfig.from_mapping(cfg["detector"])
+    cache_dtype = feat_cfg["cache_dtype"]
     backbone = feat_cfg["backbone"]
     masking_cfg = (MaskingConfig.from_mapping(feat_cfg["masking"])
                    if backbone.startswith("dinov2_") else None)
-    if detector_cfg.masking and masking_cfg is None:
+    if cfg["detector"]["masking"] != "none" and masking_cfg is None:
         raise ValueError(f"masking is defined for DINOv2 only (research plan 5.3), not {backbone}")
 
-    # 1. Category and support draw (writes the manifest). Paths use the reader's
-    #    dataset name ("mvtec_ad", "visa"), as manifests and caches do.
+    # 1. Category, per-category policies, support draw (writes the manifest).
+    #    Paths use the reader's dataset name ("mvtec_ad", "visa"), as manifests
+    #    and caches do. Nothing is written before the draw.
     reader = _reader(dataset, data_cfg)
+    masking = resolve_masking(cfg["detector"]["masking"], reader.name, category)
+    rotation = resolve_rotation(cfg["augmentation"]["rotation"], reader.name, category)
+    angles = [float(a) for a in cfg["augmentation"]["angles"]]
+    detector_cfg = DetectorConfig.from_mapping(cfg["detector"], masking=masking.applied)
+    convention = cfg["detector"]["convention"]
+    check_convention(convention, detector_cfg, rotation=rotation.applied)
     results_path = (_resolve(out_cfg["results_root"]) / reader.name / category / config_path.stem
                     / f"k{k}_seed{seed}.json")
     if results_path.exists():
@@ -155,14 +181,29 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
     cache, built = build_or_load(
         list(reader.train_good(category)) + test, extractor, preprocess_cfg,
         cache_root=_resolve(feat_cfg["cache_root"]), dataset=reader.name, category=category,
-        masking_cfg=masking_cfg, provenance=provenance, device=device,
+        masking_cfg=masking_cfg, dtype=cache_dtype, provenance=provenance, device=device,
     )
     t_features = time.perf_counter() - t0
 
-    # 3. Detection.
+    # 3. Support features: the plain cache, or, with rotation on, the rotated
+    #    views of the support images only (train/good; extracted once, cached).
+    t0 = time.perf_counter()
+    views = None
+    if rotation.applied:
+        views = build_or_load_support_views(
+            draw.samples, extractor, preprocess_cfg, angles=angles,
+            cache_root=_resolve(feat_cfg["cache_root"]), dataset=reader.name, category=category,
+            dtype=cache_dtype, provenance=provenance, device=device,
+        )
+        support = [v.features for v in views.views]
+    else:
+        support = [cache.get(s.relpath).features for s in draw.samples]
+    t_support = time.perf_counter() - t0
+
+    # 4. Detection.
     detector = PatchKNNDetector(detector_cfg, device=device)
     t0 = time.perf_counter()
-    detector.fit([cache.get(s.relpath).features for s in draw.samples])
+    detector.fit(support)
     t_bank = time.perf_counter() - t0
 
     pixel = bool(cfg["evaluate"]["pixel_metrics"])
@@ -185,7 +226,7 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
                              else np.zeros(f.original_size, dtype=np.uint8))
     t_detect = time.perf_counter() - t0
 
-    # 4. Metrics. Test labels are read here, for measurement only.
+    # 5. Metrics. Test labels are read here, for measurement only.
     metrics: dict[str, float | None] = {"image_auroc": _metric_or_none(image_auroc(labels, scores))}
     if pixel:
         m, a = prepare_pixel_metric_inputs(masks, maps, eval_cfg["pixel_metric_resolution"])
@@ -193,7 +234,7 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
         metrics["aupro"] = _metric_or_none(aupro(m, a, fpr_limit=float(eval_cfg["aupro_fpr_limit"])))
     undefined = sorted(key for key, v in metrics.items() if v is None)
 
-    # 5. Latency of single-image inference from the image file: preprocess,
+    # 6. Latency of single-image inference from the image file: preprocess,
     #    extract, mask, score, map (research plan 3.1: batch 1, after warm-up).
     probe = test[0]
 
@@ -217,6 +258,7 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
 
     payload = {
         "schema_version": RESULTS_SCHEMA_VERSION,
+        "purpose": purpose,
         "dataset": reader.name,
         "category": category,
         "k": k,
@@ -241,7 +283,22 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
             "built_this_run": built,
             "git_commit": cache.metadata["git_commit"],
             "exploratory": cache.metadata["exploratory"],
+            "dtype": cache.metadata["dtype"],
         },
+        "settings": {
+            "detector_convention": convention,
+            "masking": masking.as_dict(),
+            "rotation": {**rotation.as_dict(), "angles": angles if rotation.applied else None},
+            "cache_dtype": cache_dtype,
+        },
+        "support_views": None if views is None else {
+            "directory": str(views.directory),
+            "fingerprint": views.fingerprint,
+            "n_views_per_image": views.n_views_per_image,
+            "images_built_this_run": views.images_built,
+            "entry_commits": list(views.entry_commits),
+        },
+        "memory_bank_patches": int(detector.bank.shape[0]),
         "pixel_metric_resolution": eval_cfg["pixel_metric_resolution"] if pixel else None,
         "metrics": metrics,
         "undefined_metrics": undefined,
@@ -249,7 +306,8 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
         "n_anomalous": int(sum(labels)),
         "per_image": per_image,
         "timing_s": {
-            "features": t_features, "memory_bank": t_bank, "detection_all_test": t_detect,
+            "features": t_features, "support_views": t_support, "memory_bank": t_bank,
+            "detection_all_test": t_detect,
             "total": time.perf_counter() - t_start,
         },
         "latency": latency,

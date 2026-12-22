@@ -1,10 +1,14 @@
 # Reference configuration (research plan 5.2): DINOv2 ViT-S/14, resolution 448,
-# masking on, exact PyTorch kNN. One file = one run cell: the `run` block names
-# the dataset, category, k and seed. A sweep generates one config per cell.
+# masking on (AnomalyDINO's per-category table), rotation augmentation off,
+# exact PyTorch kNN. One file = one run cell: the `run` block names the dataset,
+# category, k and seed. A sweep generates one config per cell.
 #
 # Every convention below is cited with file:line in the module that implements
-# it: src/fsad/models/patch_knn.py (detector), src/fsad/features/masking.py
-# (masking), src/fsad/features/backbones.py (backbone).
+# it: src/fsad/models/patch_knn.py (detector), src/fsad/features/policy.py
+# (masking and rotation tables), src/fsad/features/augment.py (rotation),
+# src/fsad/features/masking.py (masking), src/fsad/features/backbones.py.
+
+purpose: experiment
 
 run:
   dataset: mvtec            # mvtec | visa
@@ -21,6 +25,7 @@ features:
   pretrained: true          # false only in tests, and then --exploratory is required
   options: {}
   cache_root: results/features    # git-ignored
+  cache_dtype: float16  # research plan 5.4
   # Same as configs/data.yaml `preprocess`; tests/test_pipeline.py checks they agree.
   preprocess:
     resize_mode: smaller_edge
@@ -38,16 +43,22 @@ features:
     center_keep_fraction: 0.35
 
 detector:
+  convention: anomalydino   # checked against the four fields below (src/fsad/models/patch_knn.py)
   metric: cosine            # AnomalyDINO "L2_normalized" = 1 - cosine similarity
   k_neighbors: 1
   image_score: mean_top1p
   smoothing_sigma: 4        # native-resolution pixels
-  masking: true             # research plan 5.2 reference config
+  masking: anomalydino_table  # AnomalyDINO's per-category table (ADR-014: "masking on")
   knn:
     query_chunk: 2048
     bank_chunk: 16384
     compute_dtype: float32
     refine: 8
+
+augmentation:
+  # none | agnostic | informed: AnomalyDINO's rotation settings (src/fsad/features/policy.py)
+  rotation: none  # augmentation factor: off here (research plan 5.2)
+  angles: [0, 45, 90, 135, 180, 225, 270, 315]   # augment_image defaults, src/utils.py:35
 
 evaluate:
   pixel_metrics: true

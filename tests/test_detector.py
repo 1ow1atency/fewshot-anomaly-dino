@@ -141,3 +141,42 @@ def test_fit_errors():
         PatchKNNDetector(replace(CFG, k_neighbors=5)).fit([_bank(n=3)])
     with pytest.raises(RuntimeError, match="fit"):
         PatchKNNDetector(CFG).patch_distances(_bank(2), None)
+
+
+# ------------------------------------------------------------ conventions
+
+from fsad.models.patch_knn import CONVENTIONS, check_convention  # noqa: E402
+
+
+def test_anomalydino_convention_accepts_its_fields_with_or_without_masking_and_rotation():
+    for masking in (False, True):
+        for rotation in (False, True):
+            check_convention("anomalydino", replace(CFG, masking=masking), rotation=rotation)
+
+
+def test_patchcore_convention():
+    pc = replace(CFG, metric="sqeuclidean", image_score="max")
+    check_convention("patchcore", pc, rotation=False)
+    with pytest.raises(ValueError, match="masking"):
+        check_convention("patchcore", replace(pc, masking=True), rotation=False)
+    with pytest.raises(ValueError, match="rotation"):
+        check_convention("patchcore", pc, rotation=True)
+
+
+def test_convention_contradictions_are_refused():
+    with pytest.raises(ValueError, match="image_score='max'"):
+        check_convention("anomalydino", replace(CFG, image_score="max"), rotation=False)
+    with pytest.raises(ValueError, match="smoothing_sigma"):
+        check_convention("anomalydino", replace(CFG, smoothing_sigma=2.0), rotation=False)
+    with pytest.raises(ValueError, match="convention must be one of"):
+        check_convention("faiss", CFG, rotation=False)
+    check_convention("custom", replace(CFG, k_neighbors=3, image_score="max"), rotation=True)
+    assert set(CONVENTIONS) == {"anomalydino", "patchcore", "custom"}
+
+
+def test_from_mapping_takes_the_resolved_masking():
+    m = {"metric": "cosine", "k_neighbors": 1, "image_score": "mean_top1p", "smoothing_sigma": 4,
+         "masking": "anomalydino_table",
+         "knn": {"query_chunk": 8, "bank_chunk": 8, "compute_dtype": "float32", "refine": 2}}
+    assert DetectorConfig.from_mapping(m, masking=True).masking is True
+    assert DetectorConfig.from_mapping(m, masking=False).masking is False

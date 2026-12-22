@@ -1,22 +1,25 @@
-# Backbone factor (research plan 5.2, stage 2): WideResNet-50-2 with PatchCore's
-# published layer2+layer3 setting (sample_training.sh:10 at fcaa92f), scored with
-# PatchCore's own conventions: squared L2, 1 neighbour, max patch score.
-# Masking is not defined for a CNN (research plan 5.3), so it is off.
+# Backbone factor (research plan 5.2, RQ1c): WideResNet-50-2 features through the
+# SAME detector as DINOv2 (AnomalyDINO convention: cosine, k = 1, mean of the top 1%,
+# sigma 4), so only the backbone differs from the DINOv2 configs (ADR-014).
+# Masking is not defined for a CNN, so it is off.
 #
-# Deviation from PatchCore, deliberately: no centre crop. PatchCore resizes to 256
-# and crops 224 (datasets/mvtec.py:74-79). Here the smaller edge is resized to 256
-# and nothing is cropped, so features have PatchCore's scale but cover the whole
-# image, and maps restore to native resolution (ADR-010).
+# Features: PatchCore's published layer2+layer3 setting (sample_training.sh:10 at
+# fcaa92f). Deviation, deliberately: no centre crop. PatchCore resizes to 256 and
+# crops 224 (datasets/mvtec.py:74-79). Here the smaller edge is resized to 256 and
+# nothing is cropped, so features have PatchCore's scale but cover the whole image,
+# and maps restore to native resolution (ADR-010).
+
+purpose: experiment
 
 run:
-  dataset: mvtec
+  dataset: mvtec            # mvtec | visa
   category: bottle
   k: 1
-  seed: 1000
-  device: auto
+  seed: 1000                # one of 1000..1029 (research plan 2.6, ADR-011)
+  device: auto              # auto = cuda if available, else cpu; the result records which
 
-data_config: configs/data.yaml
-eval_config: configs/eval.yaml
+data_config: configs/data.yaml    # dataset locations, split file, manifest_root
+eval_config: configs/eval.yaml    # pixel-metric resolution (ADR-010), AUPRO limit, profiling
 
 features:
   backbone: wide_resnet50_2
@@ -27,6 +30,7 @@ features:
     pretrain_embed_dimension: 1024
     target_embed_dimension: 1024
   cache_root: results/features
+  cache_dtype: float16
   preprocess:
     resize_mode: smaller_edge
     size: 256
@@ -34,23 +38,28 @@ features:
     interpolation: bilinear # PatchCore: transforms.Resize default (datasets/mvtec.py:75)
     mean: [0.485, 0.456, 0.406]
     std: [0.229, 0.224, 0.225]
-  masking: null
+  masking: null             # masking is defined for DINOv2 only (research plan 5.3)
 
 detector:
-  metric: sqeuclidean       # faiss IndexFlatL2, no square root (patchcore/common.py:48,80)
+  convention: anomalydino   # shared detector, for the backbone comparison
+  metric: cosine
   k_neighbors: 1
-  image_score: max          # patchcore/patchcore.py:213-218, 313-320
-  smoothing_sigma: 4        # native pixels; PatchCore applies sigma 4 at 224 (common.py:190,206)
-  masking: false
+  image_score: mean_top1p
+  smoothing_sigma: 4
+  masking: none
   knn:
     query_chunk: 2048
     bank_chunk: 16384
     compute_dtype: float32
     refine: 8
 
+augmentation:
+  rotation: none
+  angles: [0, 45, 90, 135, 180, 225, 270, 315]   # unused while rotation is none
+
 evaluate:
   pixel_metrics: true
-  profile_latency: true
+  profile_latency: true     # warm-up/repeats from eval_config `profiling`
 
 output:
-  results_root: results/runs
+  results_root: results/runs      # git-ignored; manifests go to data_config's manifest_root

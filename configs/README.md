@@ -19,6 +19,16 @@ corresponding results file.
   `run` block names dataset, category, k and seed. Every other block sets the
   backbone, preprocessing, masking and detector conventions, each cited with
   file:line in the module that implements it (ADR-014).
-  - `dinov2_vits14_448.yaml`: the research plan's reference configuration.
-  - `dinov2_vitb14_448.yaml`: the ViT-B/14 backbone point.
-  - `wrn50_256.yaml`: WideResNet-50 with PatchCore's features and scoring.
+  Each file declares a `purpose`, which is recorded in its results file. Only
+  `experiment` runs are cells of the research plan.
+  - `dinov2_vits14_448.yaml` (`experiment`): the research plan's reference
+    configuration.
+  - `dinov2_vitb14_448.yaml` (`experiment`): the ViT-B/14 backbone point.
+  - `wrn50_256.yaml` (`experiment`): WideResNet-50 with PatchCore's features,
+    through the same detector as DINOv2 (RQ1c).
+  - `wrn50_256_patchcore_baseline.yaml` (`baseline`): the same features with
+    PatchCore's own scoring.
+  - `anomalydino_default.yaml` (`sanity_check`): AnomalyDINO's default
+    setting, to compare against their published MVTec AD numbers.
+  - `dinov2_vits14_448_float32.yaml` (`precision_check`): the reference with
+    a float32 feature cache, to measure the cost of float16 (ADR-014).

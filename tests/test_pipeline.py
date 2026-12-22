@@ -21,8 +21,10 @@ import torch
 import yaml
 
 from fsad.data.preprocess import PreprocessConfig
-from fsad.models.patch_knn import DetectorConfig
-from fsad.pipeline import ResultsExistError, run_fewshot
+from fsad.features.augment import ANOMALYDINO_ANGLES
+from fsad.features.policy import resolve_masking, resolve_rotation
+from fsad.models.patch_knn import DetectorConfig, check_convention
+from fsad.pipeline import PURPOSES, ResultsExistError, run_fewshot
 from fsad.utils.provenance import DirtyTreeError, repo_root
 from tests.test_features import FakeViT
 
@@ -99,7 +101,15 @@ def test_script_end_to_end_under_a_minute(env):
     assert r["feature_cache"]["built_this_run"] is True
     assert r["latency"]["repeats"] == 3 and r["latency"]["median_ms"] > 0
     assert r["memory"]["peak_gpu_bytes"] is None              # CPU: not measured, not zero
-    assert set(r["timing_s"]) == {"features", "memory_bank", "detection_all_test", "total"}
+    assert set(r["timing_s"]) == {"features", "support_views", "memory_bank", "detection_all_test", "total"}
+    assert r["purpose"] == "experiment" and r["support_views"] is None
+    assert r["settings"] == {
+        "detector_convention": "anomalydino", "cache_dtype": "float16",
+        "masking": {"policy": "none", "applied": False, "source": "policy none"},
+        "rotation": {"policy": "none", "applied": False, "source": "policy none", "angles": None},
+    }
+    assert r["feature_cache"]["dtype"] == "float16"
+    assert r["memory_bank_patches"] == 2 * 4 * 4              # 2 images, layer2 grid (stride 8) at 32 px
 
 
 def test_second_draw_reuses_the_cache(env):
@@ -114,7 +124,10 @@ def test_dinov2_path_with_masking_on_visa(env, monkeypatch):
     monkeypatch.setattr(torch.hub, "load", lambda *a, **kw: FakeViT(dim=8))
     cfg = _run_config(env, "dinov2_vits14_448.yaml", dataset="visa", category="candle", k=3, seed=1004)
     r = json.loads(run_fewshot(cfg, exploratory=True).read_text())
-    assert r["dataset"] == "visa" and r["config"]["detector"]["masking"] is True
+    assert r["dataset"] == "visa"
+    # "Masking on" = AnomalyDINO's table, which masks every VisA category (ADR-014).
+    assert r["settings"]["masking"] == {"policy": "anomalydino_table", "applied": True,
+                                        "source": "AnomalyDINO dd35b0f src/utils.py:190-191"}
     assert all(f.startswith("candle/Data/Images/Normal/") for f in r["support_files"])
     assert r["n_test"] == 4 and r["n_anomalous"] == 2
     assert r["backbone"]["name"] == "dinov2_vits14" and r["backbone"]["weights_sha256"] is None
@@ -143,9 +156,66 @@ def test_random_weights_need_exploratory(env, monkeypatch):
 def test_masking_refused_for_wrn(env):
     cfg_path = _run_config(env, "wrn50_256.yaml")
     cfg = yaml.safe_load(cfg_path.read_text())
-    cfg["detector"]["masking"] = True
+    cfg["detector"]["masking"] = "all"
     _write(cfg_path, cfg)
     with pytest.raises(ValueError, match="DINOv2 only"):
+        run_fewshot(cfg_path, exploratory=True)
+
+
+def test_reference_config_follows_the_table_on_mvtec(env, monkeypatch):
+    """bottle is unmasked in AnomalyDINO's MVTec table, so the reference run does not mask it."""
+    monkeypatch.setattr(torch.hub, "load", lambda *a, **kw: FakeViT(dim=8))
+    r = json.loads(run_fewshot(_run_config(env, "dinov2_vits14_448.yaml"), exploratory=True).read_text())
+    assert r["settings"]["masking"]["applied"] is False
+    assert r["settings"]["masking"]["source"] == "AnomalyDINO dd35b0f src/utils.py:129-144"
+
+
+def test_anomalydino_default_rotates_support_views(env, monkeypatch):
+    """AnomalyDINO's default: every support image enters the bank as 8 rotated views."""
+    monkeypatch.setattr(torch.hub, "load", lambda *a, **kw: FakeViT(dim=8))
+    a = json.loads(run_fewshot(_run_config(env, "anomalydino_default.yaml", k=2), exploratory=True).read_text())
+    assert a["purpose"] == "sanity_check"
+    assert a["settings"]["rotation"] == {
+        "policy": "agnostic", "applied": True, "angles": [float(x) for x in ANOMALYDINO_ANGLES],
+        "source": "AnomalyDINO dd35b0f agnostic, src/utils.py:164-165,193-194",
+    }
+    sv = a["support_views"]
+    assert sv["n_views_per_image"] == 8 and sv["images_built_this_run"] == 2
+    assert a["memory_bank_patches"] == 2 * 8 * 2 * 2          # images x views x (2x2 grid at 28 px)
+    assert a["feature_cache"]["dtype"] == "float32"
+    assert all(f.startswith("bottle/train/good/") for f in a["support_files"])
+    entries = sorted(Path(sv["directory"]).glob("*.json"))
+    relpaths = {json.loads(e.read_text()).get("relpath") for e in entries} - {None}
+    assert relpaths == set(a["support_files"])                 # only the drawn train/good images
+
+    # Another seed reuses whatever entries it shares, and extracts only new images.
+    b = json.loads(run_fewshot(_run_config(env, "anomalydino_default.yaml", k=2, seed=1001),
+                               exploratory=True).read_text())
+    shared = set(a["support_files"]) & set(b["support_files"])
+    assert b["support_views"]["images_built_this_run"] == 2 - len(shared)
+
+
+def test_patchcore_baseline_runs_and_is_labelled(env):
+    r = json.loads(run_fewshot(_run_config(env, "wrn50_256_patchcore_baseline.yaml"), exploratory=True).read_text())
+    assert r["purpose"] == "baseline" and r["settings"]["detector_convention"] == "patchcore"
+
+
+def test_convention_contradiction_refused_before_anything_is_written(env):
+    cfg_path = _run_config(env, "wrn50_256_patchcore_baseline.yaml")
+    cfg = yaml.safe_load(cfg_path.read_text())
+    cfg["augmentation"]["rotation"] = "agnostic"               # PatchCore never rotates
+    _write(cfg_path, cfg)
+    with pytest.raises(ValueError, match="contradicts"):
+        run_fewshot(cfg_path, exploratory=True)
+    assert not (env["tmp"] / "manifests").exists() and not (env["tmp"] / "features").exists()
+
+
+def test_unknown_purpose_refused(env):
+    cfg_path = _run_config(env, "wrn50_256.yaml")
+    cfg = yaml.safe_load(cfg_path.read_text())
+    cfg["purpose"] = "demo"
+    _write(cfg_path, cfg)
+    with pytest.raises(ValueError, match="purpose"):
         run_fewshot(cfg_path, exploratory=True)
 
 
@@ -158,27 +228,94 @@ def test_results_are_never_overwritten(env):
 
 # ------------------------------------------------------------- configs
 
-@pytest.mark.parametrize("name", ["dinov2_vits14_448.yaml", "dinov2_vitb14_448.yaml", "wrn50_256.yaml"])
-def test_shipped_configs_parse(name):
-    cfg = yaml.safe_load((ROOT / "configs" / "fewshot" / name).read_text())
+SHIPPED = {
+    "dinov2_vits14_448.yaml": "experiment",
+    "dinov2_vitb14_448.yaml": "experiment",
+    "wrn50_256.yaml": "experiment",
+    "wrn50_256_patchcore_baseline.yaml": "baseline",
+    "anomalydino_default.yaml": "sanity_check",
+    "dinov2_vits14_448_float32.yaml": "precision_check",
+}
+
+
+def _shipped(name):
+    return yaml.safe_load((ROOT / "configs" / "fewshot" / name).read_text())
+
+
+def test_every_shipped_config_is_listed():
+    assert {p.name for p in (ROOT / "configs" / "fewshot").glob("*.yaml")} == set(SHIPPED)
+    assert set(SHIPPED.values()) <= set(PURPOSES)
+
+
+@pytest.mark.parametrize("name", sorted(SHIPPED))
+def test_shipped_configs_parse_and_are_consistent(name):
+    """Every shipped config resolves on every category of both datasets it could run on."""
+    cfg = _shipped(name)
+    assert cfg["purpose"] == SHIPPED[name] and cfg["features"]["pretrained"] is True
+    assert cfg["features"]["cache_dtype"] in ("float16", "float32")
     PreprocessConfig.from_mapping(cfg["features"]["preprocess"])
-    DetectorConfig.from_mapping(cfg["detector"])
-    assert cfg["features"]["pretrained"] is True
+    for ds, cats in (("mvtec_ad", ["bottle", "screw", "hazelnut"]), ("visa", ["candle", "pcb4"])):
+        for cat in cats:
+            m = resolve_masking(cfg["detector"]["masking"], ds, cat)
+            rot = resolve_rotation(cfg["augmentation"]["rotation"], ds, cat)
+            check_convention(cfg["detector"]["convention"],
+                             DetectorConfig.from_mapping(cfg["detector"], masking=m.applied),
+                             rotation=rot.applied)
 
 
 def test_reference_config_uses_anomalydino_conventions():
-    cfg = yaml.safe_load((ROOT / "configs" / "fewshot" / "dinov2_vits14_448.yaml").read_text())
+    cfg = _shipped("dinov2_vits14_448.yaml")
     d = cfg["detector"]
     assert (d["metric"], d["k_neighbors"], d["image_score"], d["smoothing_sigma"]) == ("cosine", 1, "mean_top1p", 4)
+    assert (d["convention"], d["masking"]) == ("anomalydino", "anomalydino_table")
+    assert cfg["augmentation"]["rotation"] == "none" and cfg["features"]["cache_dtype"] == "float16"
     assert cfg["features"]["masking"] == {"threshold": 10, "kernel_size": 3, "border": 0.2,
                                           "center_keep_fraction": 0.35}
     data = yaml.safe_load((ROOT / "configs" / "data.yaml").read_text())
     assert cfg["features"]["preprocess"] == data["preprocess"]
 
 
-def test_wrn_config_uses_patchcore_conventions():
-    cfg = yaml.safe_load((ROOT / "configs" / "fewshot" / "wrn50_256.yaml").read_text())
-    assert cfg["features"]["options"] == {"layers": ["layer2", "layer3"], "patchsize": 3,
-                                          "pretrain_embed_dimension": 1024, "target_embed_dimension": 1024}
-    assert (cfg["detector"]["metric"], cfg["detector"]["image_score"], cfg["detector"]["masking"]) == \
-        ("sqeuclidean", "max", False)
+def _without(cfg, *paths):
+    import copy
+
+    out = copy.deepcopy(cfg)
+    for path in paths:
+        *parents, leaf = path.split(".")
+        node = out
+        for p in parents:
+            node = node[p]
+        del node[leaf]
+    return out
+
+
+def test_wrn_configs_share_features_and_differ_only_in_scoring():
+    shared, baseline = _shipped("wrn50_256.yaml"), _shipped("wrn50_256_patchcore_baseline.yaml")
+    assert shared["features"]["options"] == {"layers": ["layer2", "layer3"], "patchsize": 3,
+                                             "pretrain_embed_dimension": 1024, "target_embed_dimension": 1024}
+    assert shared["features"] == baseline["features"]
+    # RQ1c: the WRN experiment uses exactly the DINOv2 reference detector (ADR-014).
+    ref = _shipped("dinov2_vits14_448.yaml")["detector"]
+    assert _without(shared["detector"], "masking") == _without(ref, "masking")
+    assert shared["detector"]["masking"] == "none"
+    d = baseline["detector"]
+    assert (d["convention"], d["metric"], d["image_score"], d["k_neighbors"], d["masking"]) == \
+        ("patchcore", "sqeuclidean", "max", 1, "none")
+    assert baseline["augmentation"]["rotation"] == "none"
+
+
+def test_float32_config_differs_from_the_reference_only_in_cache_dtype():
+    """ADR-014 planned check: the pair must stay identical apart from the dtype."""
+    ref, f32 = _shipped("dinov2_vits14_448.yaml"), _shipped("dinov2_vits14_448_float32.yaml")
+    assert (ref["features"]["cache_dtype"], f32["features"]["cache_dtype"]) == ("float16", "float32")
+    assert _without(ref, "purpose", "features.cache_dtype") == _without(f32, "purpose", "features.cache_dtype")
+
+
+def test_anomalydino_default_is_their_default_setting():
+    """run_anomalydino.py defaults: dinov2_vits14 (:19), agnostic (:23), 448 (:25), L2_normalized (:31), k 1 (:33)."""
+    cfg, ref = _shipped("anomalydino_default.yaml"), _shipped("dinov2_vits14_448.yaml")
+    assert cfg["features"]["backbone"] == "dinov2_vits14" and cfg["features"]["preprocess"]["size"] == 448
+    assert cfg["detector"]["masking"] == "anomalydino_table" and cfg["detector"]["convention"] == "anomalydino"
+    assert cfg["augmentation"] == {"rotation": "agnostic", "angles": list(ANOMALYDINO_ANGLES)}
+    assert cfg["run"]["dataset"] == "mvtec"
+    assert _without(cfg, "purpose", "augmentation.rotation", "features.cache_dtype") == \
+        _without(ref, "purpose", "augmentation.rotation", "features.cache_dtype")

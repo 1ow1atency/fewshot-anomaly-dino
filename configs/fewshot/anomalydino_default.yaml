@@ -1,0 +1,81 @@
+# SANITY CHECK, not a cell of the research plan. AnomalyDINO's default setting:
+# DINOv2 ViT-S/14 at 448, `--preprocess agnostic` (run_anomalydino.py:23,25), i.e.
+# their per-category masking table + rotation of every support image by 8 angles,
+# cosine distance, k = 1, mean of the top 1%. AnomalyDINO @ dd35b0f, file:line in
+# src/fsad/features/policy.py and src/fsad/features/augment.py.
+#
+# Purpose: our numbers with this config should land near the MVTec AD 1-shot
+# figures AnomalyDINO publishes for this setting (their README.md:94-96, 3 seeds).
+# Those figures are theirs and are never reported as ours (CLAUDE.md 1).
+#
+# Remaining differences from their code, all recorded in ADR-014:
+# - support images: our seeded draws (ADR-011), where they take the sorted file list
+#   sliced by seed, list_images(...)[seed*k:(seed+1)*k] (src/detection.py:76);
+# - images decoded with PIL, where they use OpenCV (identical for MVTec's PNGs);
+# - masking PCA with the deterministic full SVD, where they use the randomized solver;
+# - features cached in float32 here (their features stay float32), so the float16
+#   cache is not among the differences.
+#
+# Every convention below is cited with file:line in the module that implements
+# it: src/fsad/models/patch_knn.py (detector), src/fsad/features/policy.py
+# (masking and rotation tables), src/fsad/features/augment.py (rotation),
+# src/fsad/features/masking.py (masking), src/fsad/features/backbones.py.
+
+purpose: sanity_check
+
+run:
+  dataset: mvtec            # mvtec | visa
+  category: bottle
+  k: 1
+  seed: 1000                # one of 1000..1029 (research plan 2.6, ADR-011)
+  device: auto              # auto = cuda if available, else cpu; the result records which
+
+data_config: configs/data.yaml    # dataset locations, split file, manifest_root
+eval_config: configs/eval.yaml    # pixel-metric resolution (ADR-010), AUPRO limit, profiling
+
+features:
+  backbone: dinov2_vits14
+  pretrained: true          # false only in tests, and then --exploratory is required
+  options: {}
+  cache_root: results/features    # git-ignored
+  cache_dtype: float32  # as their in-memory features
+  # Same as configs/data.yaml `preprocess`; tests/test_pipeline.py checks they agree.
+  preprocess:
+    resize_mode: smaller_edge
+    size: 448
+    patch_multiple: 14
+    interpolation: bicubic
+    mean: [0.485, 0.456, 0.406]
+    std: [0.229, 0.224, 0.225]
+  # AnomalyDINO's PCA masking constants (src/backbones.py:155,169 at dd35b0f).
+  # Masks are always cached for DINOv2; detector.masking decides whether a run uses them.
+  masking:
+    threshold: 10
+    kernel_size: 3
+    border: 0.2
+    center_keep_fraction: 0.35
+
+detector:
+  convention: anomalydino   # checked against the four fields below (src/fsad/models/patch_knn.py)
+  metric: cosine            # AnomalyDINO "L2_normalized" = 1 - cosine similarity
+  k_neighbors: 1
+  image_score: mean_top1p
+  smoothing_sigma: 4        # native-resolution pixels
+  masking: anomalydino_table  # AnomalyDINO's per-category table (ADR-014: "masking on")
+  knn:
+    query_chunk: 2048
+    bank_chunk: 16384
+    compute_dtype: float32
+    refine: 8
+
+augmentation:
+  # none | agnostic | informed: AnomalyDINO's rotation settings (src/fsad/features/policy.py)
+  rotation: agnostic  # their default: every category rotated
+  angles: [0, 45, 90, 135, 180, 225, 270, 315]   # augment_image defaults, src/utils.py:35
+
+evaluate:
+  pixel_metrics: true
+  profile_latency: true     # warm-up/repeats from eval_config `profiling`
+
+output:
+  results_root: results/runs      # git-ignored; manifests go to data_config's manifest_root

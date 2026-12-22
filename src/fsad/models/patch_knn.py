@@ -45,6 +45,19 @@ Anomaly map (``smoothing_sigma``)
     native resolution). This is the ADR-010 primary setting. Upsampling here uses
     ``torch`` bilinear with ``align_corners=False``, which tests show agrees with
     ``cv2.INTER_LINEAR`` on float maps (``tests/test_detector.py``).
+
+Scoring conventions (``detector.convention``, ADR-014)
+    A config names the convention it follows, and the fields must match it
+    (:data:`CONVENTIONS`), so a run cannot be labelled with one convention while
+    using another.
+
+    - ``"anomalydino"``: cosine, k = 1, mean of the top 1%, sigma 4, as above.
+      Used by every backbone in the backbone comparison (RQ1c), so only the
+      features change between DINOv2 and WideResNet-50.
+    - ``"patchcore"``: squared L2, k = 1, maximum, sigma 4. The
+      PatchCore-faithful WideResNet-50 baseline, labelled as a baseline. PatchCore
+      neither masks nor rotates, so this convention requires both off.
+    - ``"custom"``: unchecked, for ablations. The results file records it.
 """
 
 from __future__ import annotations
@@ -57,9 +70,37 @@ import torch
 
 from fsad.models.knn import METRICS, knn_search
 
-__all__ = ["DetectorConfig", "PatchKNNDetector", "IMAGE_SCORES", "mean_top1p"]
+__all__ = ["CONVENTIONS", "DetectorConfig", "PatchKNNDetector", "IMAGE_SCORES", "check_convention",
+           "mean_top1p"]
 
 IMAGE_SCORES: tuple[str, ...] = ("mean_top1p", "max")
+
+#: Field values each named scoring convention fixes. Sources: module docstring.
+CONVENTIONS: dict[str, dict[str, Any] | None] = {
+    "anomalydino": {"metric": "cosine", "k_neighbors": 1, "image_score": "mean_top1p",
+                    "smoothing_sigma": 4.0},
+    "patchcore": {"metric": "sqeuclidean", "k_neighbors": 1, "image_score": "max",
+                  "smoothing_sigma": 4.0, "masking": False, "rotation": False},
+    "custom": None,
+}
+
+
+def check_convention(convention: str, cfg: "DetectorConfig", *, rotation: bool) -> None:
+    """Refuse a config whose fields contradict the convention it names.
+
+    ``rotation`` is whether support rotation is applied in this run.
+    """
+    if convention not in CONVENTIONS:
+        raise ValueError(f"detector.convention must be one of {sorted(CONVENTIONS)}, got {convention!r}")
+    fixed = CONVENTIONS[convention]
+    if fixed is None:
+        return
+    actual = {"metric": cfg.metric, "k_neighbors": cfg.k_neighbors, "image_score": cfg.image_score,
+              "smoothing_sigma": cfg.smoothing_sigma, "masking": cfg.masking, "rotation": rotation}
+    wrong = {k: (actual[k], v) for k, v in fixed.items() if actual[k] != v}
+    if wrong:
+        detail = ", ".join(f"{k}={a!r} (convention: {v!r})" for k, (a, v) in wrong.items())
+        raise ValueError(f"detector.convention {convention!r} contradicts the config: {detail}")
 _DTYPES = {"float32": torch.float32, "float64": torch.float64}
 
 
@@ -71,7 +112,9 @@ class DetectorConfig:
     smoothing_sigma: float
     """Gaussian sigma in native-resolution pixels; 0 disables smoothing."""
     masking: bool
-    """Zero the distances of background test patches (DINOv2 only)."""
+    """Zero the distances of background test patches (DINOv2 only). The config
+    holds a *policy* (``fsad.features.policy``); this is its resolution for the
+    run's category."""
     query_chunk: int
     bank_chunk: int
     compute_dtype: Literal["float32", "float64"]
@@ -90,12 +133,13 @@ class DetectorConfig:
             raise ValueError(f"compute_dtype must be one of {sorted(_DTYPES)}")
 
     @classmethod
-    def from_mapping(cls, cfg: Mapping[str, Any]) -> "DetectorConfig":
+    def from_mapping(cls, cfg: Mapping[str, Any], *, masking: bool) -> "DetectorConfig":
+        """``masking`` is the resolved policy (``fsad.features.policy.resolve_masking``)."""
         knn = cfg["knn"]
         return cls(
             metric=cfg["metric"], k_neighbors=int(cfg["k_neighbors"]),
             image_score=cfg["image_score"], smoothing_sigma=float(cfg["smoothing_sigma"]),
-            masking=bool(cfg["masking"]), query_chunk=int(knn["query_chunk"]),
+            masking=bool(masking), query_chunk=int(knn["query_chunk"]),
             bank_chunk=int(knn["bank_chunk"]), compute_dtype=knn["compute_dtype"],
             refine=int(knn["refine"]),
         )
