@@ -579,6 +579,10 @@ Runs that are **not cells of this design**, and never enter its analysis:
   - **Stage B:** only after stage A passes, the 448 config on all 15
     categories, once, against Table 2. This is the single pre-selection scoring
     of the HELD-OUT test sets ([§2.3](#23-within-mvtec-held-out-check)).
+  - **A FAIL triggers investigation, never tuning.** A failing value is
+    reclassified as an explained deviation only by a controlled DEV experiment
+    that switches exactly one ADR-014 deviation, as pre-registered in
+    [sanity_check.md](sanity_check.md).
 - **Baseline, alongside stage 2:** `configs/fewshot/wrn50_256_patchcore_baseline.yaml`,
   WideResNet-50 with PatchCore's own scoring.
 - **Precision check, on the first real run:**

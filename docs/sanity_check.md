@@ -2,7 +2,8 @@
 
 **Status of the criterion: Approved by Ali Ekram, 2026-12-23.** It was proposed
 by Claude on the same day and approved, with the pixel-metric addition and the
-two-stage order below, in the review of PR #8. It was committed **before any
+two-stage order below, in the review of PR #8. The rule for explained
+deviations was added in the second review of PR #8, the same day. It was committed **before any
 sanity run**. It does not change from here on. A changed criterion is a new
 criterion, and the report says which one it used (below, "How the comparison is
 made").
@@ -271,6 +272,101 @@ not enter the outcome.
 trusted (research plan §5.2), on DEV only. The criterion is not relaxed after
 the fact.
 
+## Explained deviations
+
+This section was pre-registered on 2026-12-23, before any results existed
+(Ali Ekram, second review of PR #8).
+
+**A FAIL triggers investigation, never direct tuning.** A failing value may be
+reclassified as **EXPLAINED DEVIATION** only through a **controlled
+experiment**, and only if all of the following hold:
+
+1. **It runs on DEV only.** Every result of the experiment is on a DEV category
+   (`configs/splits/mvtec_dev_heldout.yaml`).
+2. **It switches exactly one documented deviation** from ADR-014 to
+   AnomalyDINO's behaviour. Its config differs from the stage's config, cell by
+   cell, in exactly the override registered for that deviation below, and in
+   nothing else. Its support images and data and eval configs are the stage's.
+3. **It runs the same code as the stage.** The experiment's results commit and
+   the stage's results commit have the same code fingerprint (`src/`,
+   `scripts/`, `configs/`, `pyproject.toml`, `requirements.txt`). The switch
+   is therefore the only difference.
+4. **That alone brings the value within tolerance.** The value is recomputed
+   from the experiment's results exactly as the stage computes it: the same
+   runs, the same aggregation, the same tolerance. It must pass.
+
+**What is recorded.** The experiment, its result and the reclassification are
+recorded in the report. This includes the claims that do not hold, with the
+reason.
+
+**What stays FAIL.** A value that fails for any other reason stays FAIL. That
+covers three cases:
+
+- no registered deviation explains it;
+- the experiment breaks a rule above;
+- switching the deviation does not bring it within tolerance.
+
+Only the deviations registered in the block below can explain a value.
+Registering another one would be a criterion change, visible as such in every
+report.
+
+**The stage verdict.**
+
+- **PASS WITH EXPLAINED DEVIATIONS.** If every non-passing value of a stage is
+  explained this way, the verdict is PASS WITH EXPLAINED DEVIATIONS. That
+  verdict also unlocks stage B. Stage B runs with our configuration unchanged:
+  the deviation is kept, and it has been shown to account for the gap.
+- **INCOMPLETE** stays INCOMPLETE. Only a FAIL can be explained.
+
+**A consequence for stage B.** A stage B value is a mean over all 15 categories.
+A DEV-only experiment cannot recompute it, so **a stage B FAIL cannot be
+explained and stays FAIL.** The rule therefore applies in practice to stage A's
+per-category values.
+
+**The registered deviations.** These are the two ADR-014 differences from
+AnomalyDINO's code that can move a sanity value. Each has a config switch,
+which is off in every shipped config:
+
+| Deviation | ADR-014 | Ours | AnomalyDINO's (the override) |
+|---|---|---|---|
+| `opencv_decoding` | "Remaining differences": decoding | PIL | `features.preprocess.decoder: opencv` |
+| `randomized_pca` | item 8: deterministic PCA for masking | `svd_solver="full"` | `features.masking.pca_solver: randomized`, `pca_random_state: 0` |
+
+AnomalyDINO's randomized PCA is unseeded. The experiment fixes the seed at 0, so
+it can be re-run identically (CLAUDE.md §3), and it is one draw of their
+algorithm. The other ADR-014 items do not apply to the sanity setting:
+
+- patch-grid fitting is identical for MVTec at 448 and 672;
+- the sanity configs already use float32, as AnomalyDINO does;
+- the short-slice rule never arises on this grid.
+
+**How to claim an explanation.**
+
+1. **Write a sweep for the controlled experiment.** Its base config is the
+   stage's config. Its categories must be DEV only, and must include the failing
+   value's category. It has the stage's k values and runs. It applies the one
+   registered override, as its sweep-wide `overrides`. Put it in
+   `sweeps/experiments/`.
+2. **Run it at the stage's code.** Bring its results back like any sweep.
+3. **List the claim** in `sweeps/explanations/<stage sweep name>.yaml`:
+
+   ```yaml
+   explanations_version: 1
+   stage: stage_a
+   explanations:
+     - metric: image_auroc
+       category: screw          # null only for a mean-level value
+       k: 4
+       deviation: randomized_pca
+       experiment_sweep: sweeps/experiments/<name>.yaml
+       investigation: >-
+         What was examined, and why this deviation was suspected.
+   ```
+
+4. **Run the comparison** with `--explanations` on that file.
+
+The file holds references only. Every number is read from results files.
+
 ## How the comparison is made
 
 `scripts/compare_sanity.py --sweep <sweep file>` reads the block below; nothing
@@ -282,8 +378,9 @@ file's name. Then it:
 2. aggregates through `fsad.eval.aggregate`: provenance and purpose rules, and
    `nan` never averaged away.
 3. writes `results/reports/<sweep name>.md`. The report gives, for each metric,
-   PASS / FAIL / INCOMPLETE / NO REFERENCE per k and per category, and the
-   stage's outcome.
+   PASS / FAIL / EXPLAINED DEVIATION / INCOMPLETE / NO REFERENCE per k and per
+   category, and the stage's outcome. With `--explanations`, it also checks every
+   claim and lists each one, its controlled experiment and its result.
 4. writes the machine-readable verdict `results/reports/<sweep name>.json`. It
    holds the outcome, the criterion's status and SHA-256, the results commit and
    the code fingerprint at that commit. Stage B's sweep requires this file.
@@ -389,5 +486,19 @@ stages:
           8: {mean: 92.7, std: 0.0}
           16: {mean: 92.9, std: 0.1}
       per_category: {}          # none published at 448
+explained_deviations:           # see "Explained deviations" above
+  experiment_scope: mvtec_dev   # controlled experiments run on DEV categories only
+  deviations:
+    opencv_decoding:
+      adr: >-
+        ADR-014, "Remaining differences": decoding (PIL here, OpenCV in AnomalyDINO)
+      override:
+        features.preprocess.decoder: opencv
+    randomized_pca:
+      adr: >-
+        ADR-014 item 8: deterministic PCA for masking (full here, randomized in AnomalyDINO)
+      override:
+        features.masking.pca_solver: randomized
+        features.masking.pca_random_state: 0
 ```
 <!-- sanity-criterion:end -->

@@ -81,8 +81,17 @@ What it does, in order:
    on a T4.
 2. **`sweeps/sanity_anomalydino_672_dev.yaml`: sanity stage A.** It has 120 runs
    on the 8 DEV categories at 672. Bring the results back (section 4) and run
-   `compare_sanity.py` on it. If it fails, debug on DEV only, fix, tag, and run
-   stage A again under a new sweep name ([sanity_check.md](sanity_check.md)).
+   `compare_sanity.py` on it. A FAIL means investigation, never tuning, on DEV
+   only ([sanity_check.md](sanity_check.md)). There are two ways forward:
+   - **If one registered deviation is suspected** (OpenCV decoding, or
+     randomized PCA), write a controlled-experiment sweep in `sweeps/experiments/`.
+     It runs on DEV only, with that one override, at the same code. Run it like any
+     sweep, list the claim in `sweeps/explanations/sanity_anomalydino_672_dev.yaml`,
+     and rerun `compare_sanity.py` with `--explanations`. If every non-passing
+     value is explained, the verdict is PASS WITH EXPLAINED DEVIATIONS, which
+     unlocks stage B.
+   - **Otherwise it is a bug.** Fix it, tag, and run stage A again under a new
+     sweep name.
 3. **`sweeps/sanity_anomalydino_448.yaml`: sanity stage B**, once. It scores
    the HELD-OUT test sets, which the research plan allows once here, with
    AnomalyDINO's fixed configuration (§2.3).

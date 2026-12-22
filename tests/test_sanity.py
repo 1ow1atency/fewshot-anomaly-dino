@@ -22,6 +22,7 @@ from fsad.eval.sanity import (
     compare,
     load_criterion,
     parse_criterion,
+    parse_explanations,
     render_report,
     verdict_record,
 )
@@ -64,6 +65,8 @@ def _block() -> dict:
                                     "screw": {1: _ref(92.0, 0.1), 2: _ref(95.0, 0.0)}}}},
             },
         },
+        "explained_deviations": {"experiment_scope": "mvtec_dev", "deviations": {
+            "dec": {"adr": "ADR-014 decoding", "override": {"features.preprocess.decoder": "opencv"}}}},
     }
 
 
@@ -94,7 +97,8 @@ def _result(cat, k, seed, auroc, *, aupro=None, pixel=0.97, size=448, **over):
     r = {
         "purpose": "sanity_check", "dataset": "mvtec_ad", "category": cat, "k": k, "seed": seed,
         "strategy": "anomalydino_slice", "backbone": {"name": "dinov2_vits14"},
-        "config": {"features": {"preprocess": {"size": size}}},
+        "config": {"features": {"preprocess": {"size": size, "decoder": "pil"}}},
+        "support_sha256": f"s-{cat}-{k}-{seed}", "data_config_sha256": "d", "eval_config_sha256": "e",
         "settings": {"rotation": {"policy": "agnostic"}, "masking": {"policy": "anomalydino_table"}},
         "metrics": {"image_auroc": auroc, "pixel_auroc": pixel,
                     "aupro": {1: 0.80, 2: 0.85}[k] if aupro is None else aupro},
@@ -218,6 +222,9 @@ def test_provenance_rule_applies():
     (_with(**{"stages.cat.reference.per_category": {}}), "no reference value"),
     (_with(**{"stages.mean.setting.resolution": _DELETE}), "setting must have exactly"),
     (_with(extra=1), "criterion block must have exactly"),
+    (_with(explained_deviations=_DELETE), "criterion block must have exactly"),
+    (_with(**{"explained_deviations.experiment_scope": "anywhere"}), "experiment_scope"),
+    (_with(**{"explained_deviations.deviations.dec.override": {}}), "non-empty override"),
 ])
 def test_malformed_criteria_are_refused(text, match):
     with pytest.raises(CriterionError, match=match):
@@ -409,3 +416,206 @@ def test_block_helpers_do_not_share_state():
     a, b = _block(), _block()
     a["stages"]["mean"]["grid"]["k"].append(4)
     assert b["stages"]["mean"]["grid"]["k"] == [1, 2] and copy.deepcopy(b) == _block()
+
+
+# ----------------------------------------------------------------- explained deviations
+
+DEV = ("bottle", "screw")
+SAME_CODE = {"fingerprint": lambda commit: {"src": "same"}, "dev_categories": DEV}
+
+
+def _expl(**over):
+    e = {"metric": "image_auroc", "category": "screw", "k": 1, "deviation": "dec",
+         "experiment_sweep": "sweeps/experiments/x.yaml", "investigation": "screw k=1 checked by hand"}
+    e.update(over)
+    return e
+
+
+def _expl_text(*entries, stage="cat"):
+    return yaml.safe_dump({"explanations_version": 1, "stage": stage, "explanations": list(entries)})
+
+
+def _experiment(auroc=0.92, *, cats=("screw",), ks=(1,), decoder="opencv", commit=C, **over):
+    out = []
+    for cat in cats:
+        for k in ks:
+            for s_ in (0, 1):
+                r = _result(cat, k, s_, auroc, size=672, git_commit=commit)
+                r["config"]["features"]["preprocess"]["decoder"] = decoder
+                r.update(over)
+                out.append(r)
+    return out
+
+
+def _stage_cat():
+    return _grid({1: 0.90, 2: 0.95}, size=672)          # screw k=1 fails: 90 vs 92 +- 0.5
+
+
+def _cmp(explanations, experiment, **kw):
+    expl = parse_explanations(_expl_text(*explanations), CRIT, CRIT.stages["cat"])
+    return compare(_stage_cat(), CRIT, "cat", explanations=expl,
+                   experiments={"sweeps/experiments/x.yaml": experiment}, **{**SAME_CODE, **kw})
+
+
+def test_a_controlled_experiment_explains_a_fail():
+    out = _cmp([_expl()], _experiment())
+    row = next(r for r in out.per_category if r["category"] == "screw" and r["k"] == 1
+               and r["metric"] == "image_auroc")
+    assert row["verdict"] == "EXPLAINED DEVIATION" and row["explained_by"] == "dec"
+    assert row["mean"] == pytest.approx(90.0)                     # the stage's own value is kept
+    assert out.outcome == "PASS WITH EXPLAINED DEVIATIONS" and out.failures() == []
+    (x,) = out.explanations
+    assert x["explained"] and x["reason"] is None and x["experiment_mean"] == pytest.approx(92.0)
+
+
+@pytest.mark.parametrize(("experiment", "kw", "reason"), [
+    (_experiment(0.91), {}, "still outside"),
+    (_experiment(cats=("screw", "cable")), {}, "not DEV only"),
+    (_experiment(decoder="pil"), {}, "differs from the stage's in nothing"),
+    (_experiment(commit="b" * 40), {"fingerprint": lambda c: {"src": c}}, "different code"),
+    (_experiment(support_sha256="other"), {}, "support_sha256 differs"),
+    (_experiment()[:1], {}, "lacks 1 result"),
+    (_experiment(git_dirty=True), {"exploratory": True}, None),       # exploratory comparison: allowed
+])
+def test_an_experiment_that_breaks_a_rule_leaves_the_fail(experiment, kw, reason):
+    out = _cmp([_expl()], experiment, **kw)
+    (x,) = out.explanations
+    if reason is None:
+        assert x["explained"]
+        return
+    assert not x["explained"] and reason in x["reason"]
+    assert out.outcome == "FAIL" and out.failures() == ["image_auroc screw k=1"]
+
+
+def test_an_extra_config_difference_is_refused():
+    exp = _experiment()
+    for r in exp:
+        r["config"]["features"]["preprocess"]["size"] = 448
+    (x,) = _cmp([_expl()], exp).explanations
+    assert not x["explained"] and "not exactly in the override" in x["reason"]
+
+
+def test_a_dirty_experiment_cannot_back_a_real_verdict():
+    with pytest.raises(UnreportableProvenanceError):
+        _cmp([_expl()], _experiment(git_dirty=True))
+
+
+def test_only_a_fail_can_be_explained():
+    with pytest.raises(SanityInputError, match="only a FAIL"):
+        _cmp([_expl(category="bottle")], _experiment(cats=("bottle",)))
+    with pytest.raises(SanityInputError, match="no such value"):
+        _cmp([_expl(category="wood")], _experiment())
+
+
+def test_one_explained_fail_does_not_hide_another():
+    results = _stage_cat()
+    for r in results:
+        if r["category"] == "bottle" and r["k"] == 1:
+            r["metrics"]["image_auroc"] = 0.80                     # a second FAIL, unexplained
+    expl = parse_explanations(_expl_text(_expl()), CRIT, CRIT.stages["cat"])
+    out = compare(results, CRIT, "cat", explanations=expl,
+                  experiments={"sweeps/experiments/x.yaml": _experiment()}, **SAME_CODE)
+    assert out.outcome == "FAIL" and out.failures() == ["image_auroc bottle k=1"]
+
+
+def test_a_mean_over_non_dev_categories_cannot_be_explained():
+    results = _grid({1: 0.90, 2: 0.9440})                          # stage "mean" fails at k=2
+    expl = parse_explanations(_expl_text(_expl(category=None, k=2), stage="mean"), CRIT, CRIT.stages["mean"])
+    exp = [r for r in _experiment(0.95, cats=("bottle",), ks=(2,))]
+    for r in exp:
+        r["config"]["features"]["preprocess"]["size"] = 448
+    out = compare(results, CRIT, "mean", explanations=expl, experiments={"sweeps/experiments/x.yaml": exp},
+                  fingerprint=lambda c: {}, dev_categories=("bottle",))
+    (x,) = out.explanations
+    assert not x["explained"] and "non-DEV categories (screw)" in x["reason"]
+    assert out.outcome == "FAIL"
+
+
+@pytest.mark.parametrize(("text", "match"), [
+    (_expl_text(_expl(deviation="tuning")), "not a deviation the criterion registers"),
+    (_expl_text(_expl(), stage="mean"), "not 'cat'"),
+    (_expl_text(_expl(), _expl()), "more than once"),
+    (_expl_text(_expl(investigation=" ")), "needs an investigation"),
+    (_expl_text(_expl(metric="f1")), "unknown metric"),
+    (_expl_text({"metric": "image_auroc"}), "must have exactly the keys"),
+])
+def test_malformed_explanations_are_refused(text, match):
+    with pytest.raises(CriterionError, match=match):
+        parse_explanations(text, CRIT, CRIT.stages["cat"])
+
+
+def test_explained_pass_unlocks_the_next_stage_and_is_reported(tmp_path):
+    crit_path = tmp_path / "crit.md"
+    crit_path.write_text(_text(_block()))
+    out = _cmp([_expl()], _experiment())
+    expl_path = tmp_path / "expl.yaml"
+    expl_path.write_text(_expl_text(_expl()))
+    v = verdict_record(out, criterion_path=crit_path, fingerprint=lambda c: {"src": "x"},
+                       explanations_path=expl_path)
+    assert v["outcome"] == "PASS WITH EXPLAINED DEVIATIONS" and v["explained"][0]["explained"] is True
+    assert v["explanations_sha256"] and v["failures"] == []
+    v.update(criterion_status="Approved")
+    path = tmp_path / "v.json"
+    path.write_text(json.dumps(v))
+    assert check_passed_report(path, fingerprint={"src": "x"})["outcome"] == "PASS WITH EXPLAINED DEVIATIONS"
+    prov = {"git_commit": C, "git_dirty": False, "exploratory": False}
+    report = render_report(out, criterion_path=crit_path, results_dir=tmp_path, report_provenance=prov,
+                           at_commit=lambda commit, rel: ("ok", CRIT), explanations_path=expl_path)
+    assert "**Outcome: PASS WITH EXPLAINED DEVIATIONS**" in report
+    assert "| screw | 1 | 90.00 ± 0.00 | 92.0 ± 0.1 | -2.00 | 0.50 | EXPLAINED DEVIATION |" in report
+    assert "## Explained deviations" in report and "### image_auroc screw k=1: dec" in report
+    assert "with the deviation switched 92.00" in report and "**EXPLAINED DEVIATION**" in report
+    assert "Investigation: screw k=1 checked by hand" in report
+    failed = _cmp([_expl()], _experiment(0.91))
+    report = render_report(failed, criterion_path=crit_path, results_dir=tmp_path, report_provenance=prov,
+                           at_commit=lambda commit, rel: ("ok", CRIT), explanations_path=expl_path)
+    assert "**NOT EXPLAINED: with dec switched the value is 91.00" in report
+
+
+def test_shipped_deviations_switch_real_config_keys():
+    """Each registered override names keys the stage configs have, and its values
+    are accepted by the code that reads them."""
+    from fsad.data.preprocess import PreprocessConfig
+    from fsad.features.masking import MaskingConfig
+    from fsad.sweep.spec import apply_overrides
+
+    crit = load_criterion(DOC)
+    assert set(crit.deviations) == {"opencv_decoding", "randomized_pca"} and crit.experiment_scope == "mvtec_dev"
+    for stage in crit.stages.values():
+        cfg = expand(load_sweep(ROOT / "sweeps" / f"{stage.sweep}.yaml"))[0].cfg
+        for d in crit.deviations.values():
+            switched = apply_overrides(cfg, d.override)
+            assert _config_diff_paths(cfg, switched) == set(d.override)
+            PreprocessConfig.from_mapping(switched["features"]["preprocess"])
+            MaskingConfig.from_mapping(switched["features"]["masking"])
+
+
+def _config_diff_paths(a, b):
+    from fsad.eval.sanity import _config_diff
+
+    return set(_config_diff(a, b))
+
+
+def test_script_applies_explanations(tmp_path):
+    sweep = _sweep_file(tmp_path, "sanity_anomalydino_672_dev.yaml", "s_cat")
+    _write_results(tmp_path, "s_cat", _stage_cat())
+    exp_sweep = _sweep_file(tmp_path, "sanity_anomalydino_672_dev.yaml", "x")
+    _write_results(tmp_path, "x", _experiment())
+    crit = tmp_path / "crit.md"
+    crit.write_text(_text(_block()))
+    expl = tmp_path / "expl.yaml"
+    expl.write_text(_expl_text(_expl(experiment_sweep=str(exp_sweep))))
+    mod = _script()
+    import fsad.eval.sanity as sanity_mod
+
+    original = sanity_mod.compare
+    try:                                  # synthetic commits: same code by construction
+        mod.compare = lambda *a, **kw: original(*a, **{**kw, **SAME_CODE})
+        assert mod.main(["--sweep", str(sweep), "--criterion", str(crit), "--exploratory",
+                         "--report-dir", str(tmp_path / "reports"), "--explanations", str(expl)]) == 0
+    finally:
+        mod.compare = original
+    report = (tmp_path / "reports" / "s_cat-exploratory.md").read_text()
+    assert "**Outcome: PASS WITH EXPLAINED DEVIATIONS**" in report and "## Explained deviations" in report
+    verdict = json.loads((tmp_path / "reports" / "s_cat-exploratory.json").read_text())
+    assert verdict["explained"][0]["value"] == "image_auroc screw k=1" and verdict["explanations_file"]
