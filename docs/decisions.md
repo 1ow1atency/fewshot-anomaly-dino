@@ -11,9 +11,9 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-012 are Decided; where one was
-first drafted as a proposal, its status line says so. **ADR-013 and ADR-014 are
-Proposed.**
+built on it without a decision. ADR-001 to ADR-014 are Decided; where one was
+first drafted as a proposal, its status line says so. **As of 2026-12-22 every
+entry is Decided.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -33,60 +33,80 @@ run or reported, the constraint is repeated in
 | ADR-010 | Pixel metrics are computed at native ground-truth resolution | **Decided** |
 | ADR-011 | How a seed becomes a support set | **Decided** |
 | ADR-012 | Committed manifests; dirty-tree output never backs a reported result | **Decided** |
-| ADR-013 | Backbone weights: sources, pins and licences | Proposed |
-| ADR-014 | Patch-kNN conventions and deliberate deviations from AnomalyDINO / PatchCore | Proposed |
+| ADR-013 | Backbone weights: sources, pins and licences | **Decided** |
+| ADR-014 | Patch-kNN conventions, augmentation, and deviations from AnomalyDINO / PatchCore | **Decided** |
 
 ---
 
 ## ADR-014 — Patch-kNN conventions and deliberate deviations from AnomalyDINO / PatchCore
 
-**Status: Proposed by Claude, 2026-12-22. Awaiting the author's decision.**
-Implemented in PR for issue #5. Nothing has been run on real data.
+**Status: Decided** (approved by Ali Ekram, 2026-12-22, with amendments to
+items 1–3 and 9). First proposed by Claude, 2026-12-22. Implemented in the PR
+for issue #5. Nothing has been run on real data.
 
 **Context.** The detector follows AnomalyDINO and the WideResNet features follow
-PatchCore, and every convention taken from them is cited with file:line, at
+PatchCore. Every convention taken from either is cited with file:line, at
 pinned commits, in the module that implements it:
 
 - AnomalyDINO `dd35b0f1f6ff6146d196fe4efd3457a58ebcb1e0`:
-  [`fsad.models.patch_knn`](../src/fsad/models/patch_knn.py) and
-  [`fsad.features.masking`](../src/fsad/features/masking.py).
+  [`fsad.models.patch_knn`](../src/fsad/models/patch_knn.py),
+  [`fsad.features.masking`](../src/fsad/features/masking.py),
+  [`fsad.features.policy`](../src/fsad/features/policy.py) and
+  [`fsad.features.augment`](../src/fsad/features/augment.py).
 - PatchCore `fcaa92f124fb1ad74a7acf56726decd4b27cbcad`:
   [`fsad.features.patchcore`](../src/fsad/features/patchcore.py) and
   [`fsad.features.backbones`](../src/fsad/features/backbones.py).
 
-A few places differ on purpose, or the right choice is not settled by either
-codebase. They are listed here so they can be decided, and quoted correctly
-whenever our numbers are set beside published ones.
+In a few places we deviate on purpose, or neither codebase settles the right
+choice. They are recorded here so they can be quoted correctly whenever our
+numbers are set beside published ones.
 
-**Proposed decisions.**
+**Decisions.**
 
-1. **No rotation augmentation.** AnomalyDINO's *default* preprocessing,
-   `agnostic`, augments every reference image with 8 rotations
-   (`run_anomalydino.py:23`; `src/utils.py:35-43,164-165`;
-   `src/detection.py:92-95`), and its README headline numbers use it
-   (`README.md:51-57,90`). The research plan has no rotation factor, so ours
-   corresponds to AnomalyDINO's `masking_only` setting, not its headline one.
-   Any comparison with their published numbers must say so.
-2. **What "masking on" means.** The plan's reference configuration says
-   "masking on". AnomalyDINO applies masking per category: on MVTec only to
-   capsule, hazelnut, pill, screw and toothbrush (`src/utils.py:129-144`), and on
-   VisA to all categories (`:188-191`). These come from its label-free "masking
-   test" on reference images. Masking a texture category throws away most of the
-   image. **Proposed:** "masking on" means AnomalyDINO's per-category table;
-   "masking off" means no category is masked. The current code takes
-   `detector.masking` per run, so a sweep sets it per category.
-3. **One detector per backbone family, not one shared detector.** DINOv2 uses
-   AnomalyDINO's scoring (cosine distance, k = 1, mean of the top 1% of patch
-   distances, sigma 4). WideResNet-50 uses PatchCore's (squared L2, k = 1, maximum
-   patch score). This keeps each baseline faithful. The cost is that RQ1c's
-   "ViT vs CNN" contrast then varies the scoring as well as the backbone.
-   **Alternative:** hold the AnomalyDINO detector fixed for both, which isolates
-   the backbone but makes the WRN baseline non-standard. This needs the author's
-   call.
+1. **Rotation augmentation of the support set is implemented as AnomalyDINO
+   does it, as a config option and a factor of the plan** (amended; the
+   proposal had dropped it).
+   - *Which rotations.* AnomalyDINO's `augment_image` defaults: 0°, 45°, …,
+     315°, eight views per support image, the unrotated one included
+     (`src/utils.py:35-43`). The call site passes no angles
+     (`src/detection.py:93`).
+   - *How.* `rotate_image` is ported unchanged (`src/utils.py:46-50`): OpenCV
+     rotation about (w/2, h/2), same frame, bilinear, reflect-101 border. It is
+     applied to the decoded image before resizing (`src/detection.py:89-98`).
+     The views are not masked (`src/detection.py:102`, `run_anomalydino.py:41`).
+   - *Which categories.* `augmentation.rotation` takes `none`, `agnostic` (every
+     category; their default, `src/utils.py:164-165,193-194`) or `informed`
+     (MVTec AD hazelnut and screw only, `src/utils.py:147-162`; no VisA
+     category, `src/utils.py:195-196`).
+   - *Data.* Augmented features come only from `train/good` images; the cache
+     refuses any other image. They are cached per image, and only for images a
+     draw has used.
+   - *Plan.* `augmentation on/off` is a factor (research plan §5.2, stage 4c),
+     with hypothesis H1d: augmentation may reduce support-draw sensitivity. The
+     reference configuration keeps rotation off.
+2. **"Masking on" means AnomalyDINO's per-category masking table** (approved as
+   proposed). On MVTec AD that is capsule, hazelnut, pill, screw and toothbrush
+   (`src/utils.py:129-144`); on VisA it is every category
+   (`src/utils.py:190-191`). `detector.masking` takes `anomalydino_table`, `none`
+   or `all`. The results file records the policy, the per-category decision and
+   the table line it came from. The table policies refuse datasets AnomalyDINO
+   has no table for (its fallback for those is a default, not a table,
+   `src/utils.py:197-213`), so a third dataset needs an explicit choice.
+3. **Both detectors, as a config option** (amended).
+   - *Backbone comparison (RQ1c).* WideResNet-50 features go through the same
+     detector as DINOv2: cosine distance, k = 1, mean of the top 1%, σ = 4. Only
+     the backbone changes (`configs/fewshot/wrn50_256.yaml`, purpose
+     `experiment`).
+   - *Baseline.* PatchCore-faithful scoring (squared L2, k = 1, maximum, no
+     masking, no rotation) is kept as a separate, labelled baseline
+     (`configs/fewshot/wrn50_256_patchcore_baseline.yaml`, purpose `baseline`).
+   - *Enforcement.* `detector.convention` (`anomalydino`, `patchcore`, `custom`)
+     names the scoring convention. The run is refused if the detector fields
+     contradict it.
 4. **WideResNet input: smaller edge 256, no centre crop.** PatchCore resizes to
    256 and crops 224 (`datasets/mvtec.py:74-79`). The crop discards the border,
-   so maps cannot be restored to native resolution (ADR-010). Resizing to 256
-   keeps PatchCore's feature scale and covers the whole image.
+   so maps could not be restored to native resolution (ADR-010). Resizing to
+   256 keeps PatchCore's feature scale and covers the whole image.
 5. **No coreset subsampling of the WRN memory bank.** PatchCore subsamples with
    an approximate greedy coreset, 10% or 1% (`sample_training.sh:10,22`). A
    few-shot bank is small, and a coreset over it would be confounded with the
@@ -97,35 +117,60 @@ whenever our numbers are set beside published ones.
    crops the remainder of the other side to a multiple of 14
    (`src/backbones.py:116-121`), then stretches the cropped grid back over the
    full image (`src/utils.py:56`). For MVTec at 448 and 672 (square, multiples
-   of 14) the two are identical. For non-square images (VisA) ours keeps the
+   of 14) the two are identical. For non-square images (VisA), ours keeps the
    map aligned to the image, at the cost of an aspect change of at most half a
    patch.
-7. **Smoothing for WRN at native resolution.** sigma = 4 native pixels.
-   PatchCore applies sigma 4 to its 224-pixel map (`common.py:186-208`), which is
-   a wider kernel in native pixels.
+7. **Smoothing for WRN at native resolution.** σ = 4 native pixels. PatchCore
+   applies σ = 4 to its 224-pixel map (`common.py:186-208`), which is a wider
+   kernel in native pixels.
 8. **Deterministic PCA for masking.** `svd_solver="full"` instead of
    AnomalyDINO's unseeded `"randomized"` (`src/backbones.py:164`); see
    `fsad.features.masking`.
-9. **float16 feature cache** (plan §5.4). Distances are computed on
-   float16-rounded features upcast to float32. Masks are computed from the
-   float32 features before the cast.
+9. **float16 feature cache by default (plan §5.4), with a planned float32
+   check** (amended). `features.cache_dtype` is `float16` or `float32`.
+   - *Default.* Distances are computed on float16-rounded features upcast to
+     float32. Masks are computed from the float32 features before the cast.
+   - *Planned check.* The first real run also runs
+     `configs/fewshot/dinov2_vits14_448_float32.yaml` (purpose
+     `precision_check`) on the same category, k and seed as the reference
+     config, and records the float16-vs-float32 difference in per-image scores
+     and in the metrics. A test keeps that config identical to the reference
+     except for the dtype.
+   - *Why a config, not a command-line flag.* The option is a config key rather
+     than a command-line flag, because CLAUDE.md §3 makes the YAML the single
+     source of truth for a run.
+   - *Pending.* Until the check is run, the fp16 effect is **TBD**.
 
-**Not verified.** AnomalyDINO decodes images with OpenCV
-(`cv2.imread(..., IMREAD_COLOR)`, then BGR to RGB, `src/detection.py:89,150`);
-we decode with PIL. For PNG (MVTec) decoding is lossless, so the pixels are
-identical. For JPEG (VisA) the two libraries' decoders may differ by a level or
-so on some pixels. This has not been measured.
+**Sanity check.** `configs/fewshot/anomalydino_default.yaml` (purpose
+`sanity_check`) is AnomalyDINO's default setting: ViT-S/14, 448, their masking
+table, their rotation augmentation, their scoring. It caches features in
+float32, as their in-memory features are. It exists to check that our MVTec AD
+numbers land near the ones AnomalyDINO publishes for that setting (their
+`README.md:94-96`). It is not a cell of the plan. Remaining differences from
+their code:
 
-**Commits us to.** Every results JSON embeds its full config, so whichever
-choice is made for items 2 and 3 is recorded per run. Changing any item after a
-result is reported requires a new ADR.
+- **Support images.** Ours are seeded draws (ADR-011); theirs are the sorted
+  file list sliced by seed, `list_images(...)[seed*k:(seed+1)*k]`
+  (`src/detection.py:76`), over seeds 0–2.
+- **Decoding.** We use PIL, they use OpenCV. Identical for MVTec's PNGs.
+- **PCA solver.** See item 8.
+
+**Not verified.** AnomalyDINO decodes with OpenCV
+(`cv2.imread(..., IMREAD_COLOR)`, then BGR to RGB, `src/detection.py:89,150`).
+For VisA's JPEGs the two decoders may differ by a level or so on some pixels.
+This has not been measured.
+
+**Commits us to.** Every results JSON embeds its full config and records
+`purpose`, the scoring convention, the resolved masking and rotation decisions
+with their sources, and the cache dtype. Changing any item after a result is
+reported requires a new ADR.
 
 ---
 
 ## ADR-013 — Backbone weights: sources, pins and licences
 
-**Status: Proposed by Claude, 2026-12-22** (the licence facts are recorded from
-the sources below; the pinning is a proposal).
+**Status: Decided** (approved by Ali Ekram, 2026-12-22). Proposed by Claude,
+2026-12-22. The licence facts are recorded from the sources below.
 
 | Backbone | Weights | Source | SHA-256 (measured 2026-12-22) | Licence |
 |---|---|---|---|---|
@@ -151,7 +196,7 @@ was not re-fetched in this phase; check image-net.org before any commercial use.
 Our use, research plus a free non-commercial demo (README licence section), is
 within that.
 
-**Proposed decisions.**
+**Decisions.**
 
 - **Pin the code.** DINOv2 is loaded from `torch.hub` at commit
   `7764ea0f912e53c92e82eb78a2a1631e92725fc8`, not `main` as AnomalyDINO does
