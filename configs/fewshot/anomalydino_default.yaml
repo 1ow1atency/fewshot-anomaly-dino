@@ -69,6 +69,7 @@ features:
     interpolation: bicubic
     mean: [0.485, 0.456, 0.406]
     std: [0.229, 0.224, 0.225]
+    decoder: pil   # pil | opencv (AnomalyDINO's; ADR-014, controlled experiments only)
   # AnomalyDINO's PCA masking constants (src/backbones.py:155,169 at dd35b0f).
   # Masks are always cached for DINOv2; detector.masking decides whether a run uses them.
   masking:
@@ -76,6 +77,8 @@ features:
     kernel_size: 3
     border: 0.2
     center_keep_fraction: 0.35
+    pca_solver: full        # full | randomized (AnomalyDINO's; ADR-014 item 8)
+    pca_random_state: null  # an int with randomized
 
 detector:
   convention: anomalydino   # checked against the four fields below (src/fsad/models/patch_knn.py)

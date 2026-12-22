@@ -37,6 +37,13 @@ both apply scikit-learn's ``svd_flip(u_based_decision=False)`` sign convention
 (scikit-learn 1.6.1, ``PCA._fit_full`` and ``PCA._fit_truncated``). AnomalyDINO
 does not pin scikit-learn, and the sign convention matters here because of the
 threshold in step 2.
+
+The solver is a config field so the deviation can be switched off for the
+sanity check's controlled experiments (ADR-014 item 8, docs/sanity_check.md):
+``pca_solver: randomized`` runs AnomalyDINO's solver, with ``pca_random_state``
+as its seed. AnomalyDINO passes no seed; a fixed one keeps a re-run identical
+(CLAUDE.md §3), and is one draw of the same algorithm. ``pca_solver: full``
+requires ``pca_random_state: null``. Every config uses ``full``.
 """
 
 from __future__ import annotations
@@ -46,7 +53,10 @@ from typing import Any, Mapping
 
 import numpy as np
 
-__all__ = ["MaskingConfig", "dinov2_foreground_mask"]
+__all__ = ["PCA_SOLVERS", "MaskingConfig", "dinov2_foreground_mask"]
+
+#: PCA solvers the masking step offers.
+PCA_SOLVERS: tuple[str, ...] = ("full", "randomized")
 
 
 @dataclass(frozen=True)
@@ -58,8 +68,17 @@ class MaskingConfig:
     kernel_size: int            # backbones.py:155 (default 3)
     border: float               # backbones.py:155 (default 0.2)
     center_keep_fraction: float  # backbones.py:169 (literal 0.35)
+    pca_solver: str             # "full" (ours) or "randomized" (backbones.py:164)
+    pca_random_state: int | None  # required with "randomized", null with "full"
 
     def __post_init__(self) -> None:
+        if self.pca_solver not in PCA_SOLVERS:
+            raise ValueError(f"pca_solver must be one of {PCA_SOLVERS}, got {self.pca_solver!r}")
+        if self.pca_solver == "randomized" and (
+                isinstance(self.pca_random_state, bool) or not isinstance(self.pca_random_state, int)):
+            raise ValueError("pca_solver randomized needs an integer pca_random_state")
+        if self.pca_solver == "full" and self.pca_random_state is not None:
+            raise ValueError("pca_solver full takes pca_random_state: null")
         if self.kernel_size < 1 or self.kernel_size % 2 == 0:
             raise ValueError(f"kernel_size must be a positive odd int, got {self.kernel_size}")
         if not 0.0 <= self.border < 0.5:
@@ -74,6 +93,8 @@ class MaskingConfig:
             kernel_size=int(cfg["kernel_size"]),
             border=float(cfg["border"]),
             center_keep_fraction=float(cfg["center_keep_fraction"]),
+            pca_solver=cfg["pca_solver"],
+            pca_random_state=cfg["pca_random_state"],
         )
 
 
@@ -96,7 +117,8 @@ def dinov2_foreground_mask(
     if tokens.shape[0] < 2:
         raise ValueError("masking needs at least two patches")
 
-    first_pc = PCA(n_components=1, svd_solver="full").fit_transform(tokens.astype(np.float32))
+    first_pc = PCA(n_components=1, svd_solver=cfg.pca_solver,
+                   random_state=cfg.pca_random_state).fit_transform(tokens.astype(np.float32))
     mask = first_pc > cfg.threshold                                         # (N, 1)
     centre = mask.reshape(grid)[
         int(h * cfg.border):int(h * (1 - cfg.border)),

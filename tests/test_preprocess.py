@@ -23,7 +23,7 @@ from tests.conftest import SIDE
 
 CFG = PreprocessConfig(
     resize_mode="smaller_edge", size=448, patch_multiple=14,
-    interpolation="bicubic", mean=IMAGENET_MEAN, std=IMAGENET_STD,
+    interpolation="bicubic", mean=IMAGENET_MEAN, std=IMAGENET_STD, decoder="pil",
 )
 
 
@@ -37,7 +37,7 @@ def test_grayscale_image_becomes_three_identical_channels(fake_mvtec):
     with Image.open(path) as img:
         assert img.mode == "L"
         original = np.asarray(img)
-    rgb, was_gray = load_rgb(path)
+    rgb, was_gray = load_rgb(path, decoder="pil")
     assert was_gray
     assert rgb.shape == (SIDE, SIDE, 3) and rgb.dtype == np.uint8
     for c in range(3):
@@ -46,7 +46,7 @@ def test_grayscale_image_becomes_three_identical_channels(fake_mvtec):
 
 def test_rgb_image_is_unchanged(fake_mvtec):
     path = fake_mvtec.root / "bottle" / "train" / "good" / "000.png"
-    rgb, was_gray = load_rgb(path)
+    rgb, was_gray = load_rgb(path, decoder="pil")
     assert not was_gray
     with Image.open(path) as img:
         np.testing.assert_array_equal(rgb, np.asarray(img))
@@ -107,6 +107,7 @@ def test_square_mode():
         {"patch_multiple": 0},
         {"std": (0.2, 0.0, 0.2)},
         {"mean": (0.5, 0.5)},
+        {"decoder": "imageio"},
     ],
 )
 def test_invalid_config_rejected(change):
@@ -119,6 +120,30 @@ def test_config_requires_every_key():
                "interpolation": "bicubic", "mean": IMAGENET_MEAN}  # no std
     with pytest.raises(KeyError):
         PreprocessConfig.from_mapping(mapping)
+
+
+@pytest.mark.parametrize("rel", ["grid/train/good/000.png", "bottle/train/good/000.png",
+                                 "bottle/test/broken_large/000.png"])
+def test_opencv_decoding_equals_pil_on_png(fake_mvtec, rel):
+    """AnomalyDINO decodes with OpenCV; for 8-bit PNGs (MVTec AD) it is the same
+    array, so the decoder switch changes nothing there (ADR-014)."""
+    path = fake_mvtec.root / rel
+    pil, gray_pil = load_rgb(path, decoder="pil")
+    cv, gray_cv = load_rgb(path, decoder="opencv")
+    assert gray_pil == gray_cv and cv.dtype == np.uint8 and cv.flags["C_CONTIGUOUS"]
+    np.testing.assert_array_equal(cv, pil)
+
+
+def test_decoder_is_required_and_checked(fake_mvtec, tmp_path):
+    path = fake_mvtec.root / "bottle" / "train" / "good" / "000.png"
+    with pytest.raises(TypeError):
+        load_rgb(path)                                    # no default decoder
+    with pytest.raises(ValueError, match="decoder"):
+        load_rgb(path, decoder="imageio")
+    broken = tmp_path / "x.png"
+    broken.write_bytes(b"not an image")
+    with pytest.raises(Exception):
+        load_rgb(broken, decoder="opencv")
 
 
 def test_load_mask_is_binary(fake_mvtec):

@@ -279,6 +279,22 @@ disk quota checked first; neither has been verified.
   the largest slice ends at image 48, and the smallest `train/good` pool
   (toothbrush) holds 60.
 
+**Switches for controlled experiments** (added 2026-12-23, before any
+sanity run). The two remaining differences that can affect a sanity value can
+each be switched to AnomalyDINO's behaviour:
+
+- `features.preprocess.decoder: pil | opencv`;
+- `features.masking.pca_solver: full | randomized`, with
+  `pca_random_state`, an int required with `randomized`.
+
+Every shipped config keeps `pil` and `full`, and a test enforces this. Both
+switches enter the feature-cache fingerprint. They exist only so that a
+sanity-check FAIL can be investigated by changing exactly one deviation on DEV
+(docs/sanity_check.md, "Explained deviations"). AnomalyDINO's randomized PCA is
+unseeded; ours takes a seed so a re-run is identical (CLAUDE.md §3), which
+makes it one draw of the same algorithm. They were added before Stage A so that
+a controlled experiment runs the same code as the stage it explains.
+
 **Not verified.** AnomalyDINO decodes with OpenCV
 (`cv2.imread(..., IMREAD_COLOR)`, then BGR to RGB, `src/detection.py:89,150`).
 For VisA's JPEGs the two decoders may differ by a level or so on some pixels.

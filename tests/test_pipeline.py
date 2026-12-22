@@ -353,6 +353,19 @@ def test_shipped_configs_parse_and_are_consistent(name):
                              rotation=rot.applied)
 
 
+def test_every_shipped_config_keeps_our_decoder_and_pca_solver():
+    """The AnomalyDINO switches (ADR-014) are for controlled experiments only;
+    no shipped config turns them on."""
+    for path in sorted((ROOT / "configs").rglob("*.yaml")):
+        doc = yaml.safe_load(path.read_text()) or {}
+        pre = doc.get("preprocess") or (doc.get("features") or {}).get("preprocess")
+        if pre is not None:
+            assert pre["decoder"] == "pil", path
+        masking = (doc.get("features") or {}).get("masking")
+        if masking is not None:
+            assert (masking["pca_solver"], masking["pca_random_state"]) == ("full", None), path
+
+
 def test_reference_config_uses_anomalydino_conventions():
     cfg = _shipped("dinov2_vits14_448.yaml")
     d = cfg["detector"]
@@ -360,7 +373,9 @@ def test_reference_config_uses_anomalydino_conventions():
     assert (d["convention"], d["masking"]) == ("anomalydino", "anomalydino_table")
     assert cfg["augmentation"]["rotation"] == "none" and cfg["features"]["cache_dtype"] == "float16"
     assert cfg["features"]["masking"] == {"threshold": 10, "kernel_size": 3, "border": 0.2,
-                                          "center_keep_fraction": 0.35}
+                                          "center_keep_fraction": 0.35,
+                                          "pca_solver": "full", "pca_random_state": None}
+    assert cfg["features"]["preprocess"]["decoder"] == "pil"
     data = yaml.safe_load((ROOT / "configs" / "data.yaml").read_text())
     assert cfg["features"]["preprocess"] == data["preprocess"]
 

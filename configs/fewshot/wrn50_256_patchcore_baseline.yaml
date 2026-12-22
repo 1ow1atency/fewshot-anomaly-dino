@@ -48,6 +48,7 @@ features:
     interpolation: bilinear # PatchCore: transforms.Resize default (datasets/mvtec.py:75)
     mean: [0.485, 0.456, 0.406]
     std: [0.229, 0.224, 0.225]
+    decoder: pil   # pil | opencv (AnomalyDINO's; ADR-014, controlled experiments only)
   masking: null             # masking is defined for DINOv2 only (research plan 5.3)
 
 detector:
