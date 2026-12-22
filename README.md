@@ -20,7 +20,8 @@ app/api/         FastAPI inference service
 app/ui/          Streamlit demo UI
 docker/          container recipes
 docs/            report sources and diagrams
-results/         experiment outputs (gitignored)
+sweeps/          sweep grids expanded into individual runs by scripts/run_sweep.py
+results/         experiment outputs (gitignored except manifests, sweeps, reports)
 ```
 
 ## Background
@@ -50,6 +51,12 @@ repository to show, which differs between MVTec (CC BY-NC-SA 4.0) and VisA
 
 [docs/decisions.md](docs/decisions.md) is the decision log: what was decided,
 what forced it, and what it commits the project to.
+
+[docs/sanity_check.md](docs/sanity_check.md) pre-registers the pass criterion for
+reproducing AnomalyDINO's few-shot MVTec AD result. It was written before any run.
+[docs/kaggle_workflow.md](docs/kaggle_workflow.md) covers the whole loop for a run:
+tag a commit, run the Kaggle notebooks, resume, and bring results back by pull
+request.
 
 ## Setup
 
