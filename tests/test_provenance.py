@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shutil
+import subprocess
 
 import pytest
 
 from fsad.utils.provenance import (
     GIT_COMMIT_ENV,
+    DirtyTreeError,
     ProvenanceError,
     git_commit,
     git_is_dirty,
     repo_root,
+    run_provenance,
     sha256_file,
     stable_int,
 )
@@ -52,3 +56,68 @@ def test_sha256_file(tmp_path):
     p = tmp_path / "f"
     p.write_bytes(b"x" * 3_000_000)
     assert sha256_file(p, chunk_size=4096) == hashlib.sha256(b"x" * 3_000_000).hexdigest()
+
+
+# ------------------------------------------------- dirty trees (ADR-012)
+
+def _git(repo, *args):
+    # Identity passed per command, so no git config is changed anywhere.
+    subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+                   cwd=repo, check=True, capture_output=True)
+
+
+@pytest.fixture
+def clean_repo(tmp_path):
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    (tmp_path / ".gitignore").write_text("results/*\n!results/README.md\n!results/manifests/\n")
+    (tmp_path / "code.py").write_text("x = 1\n")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "init")
+    return tmp_path
+
+
+def test_clean_checkout_is_clean(clean_repo):
+    assert git_is_dirty(cwd=clean_repo) is False
+
+
+def test_writing_manifests_does_not_dirty_the_tree(clean_repo):
+    """Manifests are tracked, so without the exclusion the first one a run
+    wrote would make every later draw in that run look dirty, and be refused."""
+    m = clean_repo / "results" / "manifests" / "mvtec_ad" / "bottle"
+    m.mkdir(parents=True)
+    (m / "k1_random_seed1000.json").write_text("{}")
+    assert git_is_dirty(cwd=clean_repo) is False
+
+
+@pytest.mark.parametrize("change", ["edit", "untracked"])
+def test_code_changes_make_the_tree_dirty(clean_repo, change):
+    if change == "edit":
+        (clean_repo / "code.py").write_text("x = 2\n")
+    else:
+        (clean_repo / "helper.py").write_text("y = 1\n")
+    assert git_is_dirty(cwd=clean_repo) is True
+
+
+def test_run_provenance_clean(clean_repo):
+    p = run_provenance(exploratory=False, cwd=clean_repo)
+    assert p["git_dirty"] is False and p["exploratory"] is False
+    assert re.fullmatch(r"[0-9a-f]{40}", p["git_commit"])
+
+
+def test_run_provenance_dirty_requires_exploratory(clean_repo):
+    (clean_repo / "code.py").write_text("x = 2\n")
+    with pytest.raises(DirtyTreeError, match="uncommitted changes"):
+        run_provenance(exploratory=False, cwd=clean_repo)
+    p = run_provenance(exploratory=True, cwd=clean_repo)
+    assert p["git_dirty"] is True and p["exploratory"] is True
+
+
+def test_run_provenance_unknown_state_requires_exploratory(tmp_path, monkeypatch):
+    """No .git, commit known only from FSAD_GIT_COMMIT: cleanliness cannot be
+    checked, so the run cannot back a reported result."""
+    monkeypatch.setenv(GIT_COMMIT_ENV, "b" * 40)
+    with pytest.raises(DirtyTreeError, match="cannot be checked"):
+        run_provenance(exploratory=False, cwd=tmp_path)
+    assert run_provenance(exploratory=True, cwd=tmp_path)["git_dirty"] is None

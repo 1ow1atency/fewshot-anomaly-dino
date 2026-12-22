@@ -17,11 +17,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 __all__ = [
+    "DIRTY_CHECK_EXCLUDES",
+    "DirtyTreeError",
     "GIT_COMMIT_ENV",
     "ProvenanceError",
     "git_commit",
     "git_is_dirty",
     "repo_root",
+    "run_provenance",
     "sha256_file",
     "sha256_text",
     "stable_int",
@@ -34,8 +37,23 @@ __all__ = [
 GIT_COMMIT_ENV = "FSAD_GIT_COMMIT"
 
 
+#: Paths a run writes into the repository itself, and which are therefore not
+#: evidence that the *code* differs from the commit. Support manifests are
+#: tracked (ADR-012), so without this exclusion the first manifest a run writes
+#: would mark the tree dirty and every later draw in that run would be refused.
+DIRTY_CHECK_EXCLUDES: tuple[str, ...] = ("results/manifests",)
+
+
 class ProvenanceError(RuntimeError):
     """Raised when provenance that must be recorded cannot be determined."""
+
+
+class DirtyTreeError(ProvenanceError):
+    """The working tree is not provably clean and the run is not exploratory.
+
+    ADR-012: output from a dirty tree may never back a reported result, because
+    the code that ran is not the code at the recorded commit.
+    """
 
 
 def repo_root(start: Path | None = None) -> Path:
@@ -99,15 +117,46 @@ def git_is_dirty(cwd: Path | None = None) -> bool | None:
 
     Recorded beside the commit hash because a hash from a dirty tree does not
     reproduce the run: the code that ran is not the code at that commit.
+    Untracked files count as changes. Paths in :data:`DIRTY_CHECK_EXCLUDES`,
+    which runs write themselves, do not.
     """
     try:
         root = cwd or repo_root()
     except ProvenanceError:
         return None
-    status = _run_git(["status", "--porcelain"], root)
+    excludes = [f":(exclude){p}" for p in DIRTY_CHECK_EXCLUDES]
+    status = _run_git(["status", "--porcelain", "--", ".", *excludes], root)
     if status is None:
         return None
     return bool(status)
+
+
+def run_provenance(*, exploratory: bool, cwd: Path | None = None) -> dict[str, object]:
+    """The provenance fields every manifest and results file records.
+
+    Returns ``{"git_commit", "git_dirty", "exploratory"}``. ADR-012: unless the
+    caller declares the run exploratory, the working tree must be **provably**
+    clean -- ``git_dirty is False``. A dirty tree raises, and so does an unknown
+    state (``None``, e.g. code attached without ``.git`` and identified only by
+    ``FSAD_GIT_COMMIT``), because cleanliness that cannot be checked cannot back
+    a reported result either.
+
+    Raising here, before any compute is spent, is deliberate: a long run whose
+    output would later be refused by the reporting code is better stopped at the
+    start.
+    """
+    commit = git_commit(cwd)
+    dirty = git_is_dirty(cwd)
+    if dirty is not False and not exploratory:
+        state = "has uncommitted changes" if dirty else "cannot be checked for uncommitted changes"
+        raise DirtyTreeError(
+            f"the working tree {state}, so commit {commit[:12]} does not identify "
+            "the code that would run. Output from such a run may never back a "
+            "reported result (ADR-012). Commit your changes, or pass "
+            "exploratory=True for debug work; the output is then labelled "
+            "exploratory and the reporting code refuses it by default."
+        )
+    return {"git_commit": commit, "git_dirty": dirty, "exploratory": bool(exploratory)}
 
 
 def sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:
