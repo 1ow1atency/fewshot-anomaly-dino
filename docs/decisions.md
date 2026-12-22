@@ -11,9 +11,9 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-014 are Decided; where one was
-first drafted as a proposal, its status line says so. **ADR-015 is Proposed
-(2026-12-23).**
+built on it without a decision. ADR-001 to ADR-015 are Decided; where one was
+first drafted as a proposal, its status line says so. ADR-015 was approved on
+2026-12-23. **As of 2026-12-23 every entry is Decided.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -35,14 +35,14 @@ run or reported, the constraint is repeated in
 | ADR-012 | Committed manifests; dirty-tree output never backs a reported result | **Decided** |
 | ADR-013 | Backbone weights: sources, pins and licences | **Decided** |
 | ADR-014 | Patch-kNN conventions, augmentation, and deviations from AnomalyDINO / PatchCore | **Decided** |
-| ADR-015 | Sweep outputs are committed; one sweep directory, one commit; resume rules | Proposed |
+| ADR-015 | Sweep outputs are committed; one sweep directory, one commit; resume rules | **Decided** |
 
 ---
 
 ## ADR-015 — Sweep outputs are committed; one sweep directory, one commit
 
-**Status: Proposed** (drafted by Claude, 2026-12-23, with the sweep runner in
-Phase 4b; awaiting the author's decision).
+**Status: Decided** (Ali Ekram, 2026-12-23, in the review of PR #8; approved as
+proposed). Drafted by Claude with the sweep runner in Phase 4b.
 
 **Decision.**
 
@@ -53,7 +53,9 @@ Phase 4b; awaiting the author's decision).
     - one results JSON per run;
     - `progress.jsonl`;
     - one `environment/<utc>.json` per Kaggle session.
-  - **`results/reports/`:** the sanity comparison reports.
+  - **`results/reports/`:** the sanity comparison reports and their
+    machine-readable verdicts (`<sweep>.json`), which gate a later stage
+    (`requires_passed`).
 
   These are small text files. They are the evidence that rule 1 of
   [CLAUDE.md](../CLAUDE.md) asks for.
@@ -417,8 +419,8 @@ and its `pool_sha256` fingerprints the pool they were drawn from.
   unless the notebook edits code. Notebooks stay thin runners with no logic
   (CLAUDE.md §7), so if a real run reports a dirty tree, something is wrong:
   stop and investigate. Do not rerun it as exploratory.
-- **Only manifests.** *(Amended by ADR-015, Proposed: clean sweep outputs and
-  sanity reports are committed too.)* The whitelist covers `results/manifests/` and nothing
+- **Only manifests.** *(Amended by ADR-015: clean sweep outputs and sanity
+  reports are committed too.)* The whitelist covers `results/manifests/` and nothing
   else. Features, scorers, metrics files and figures stay ignored; this decision
   does not make `results/` a place to commit outputs.
 

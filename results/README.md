@@ -22,7 +22,8 @@ The others are **`sweeps/`** and **`reports/`** ([ADR-015](../docs/decisions.md)
   - `progress.jsonl`;
   - the Kaggle environment records.
 - **`reports/`** holds the sanity comparison reports from
-  `scripts/compare_sanity.py`.
+  `scripts/compare_sanity.py`: `<sweep>.md` for reading, and `<sweep>.json`, the
+  verdict that a later stage's sweep requires (`requires_passed`).
 
 Exploratory output (`sweeps/*-exploratory/`, `reports/*-exploratory*`) is never
 tracked. Feature caches and the MLflow store stay ignored. Results come back

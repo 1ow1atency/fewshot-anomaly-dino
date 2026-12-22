@@ -79,12 +79,20 @@ What it does, in order:
 1. **`sweeps/precision_check.yaml` first.** It has 30 runs on one category. It
    settles the float16 question, and its progress log shows how long a run takes
    on a T4.
-2. **`sweeps/sanity_anomalydino_448.yaml` next**, but only after two things:
-   - the held-out question in [sanity_check.md](sanity_check.md) is decided;
-   - the criterion there is approved.
-
-   The criterion must be approved before the results exist. That is what makes it
-   pre-registered.
+2. **`sweeps/sanity_anomalydino_672_dev.yaml`: sanity stage A.** It has 120 runs
+   on the 8 DEV categories at 672. Bring the results back (section 4) and run
+   `compare_sanity.py` on it. If it fails, debug on DEV only, fix, tag, and run
+   stage A again under a new sweep name ([sanity_check.md](sanity_check.md)).
+3. **`sweeps/sanity_anomalydino_448.yaml`: sanity stage B**, once. It scores
+   the HELD-OUT test sets, which the research plan allows once here, with
+   AnomalyDINO's fixed configuration (§2.3).
+   - It needs stage A's verdict, `results/reports/sanity_anomalydino_672_dev.json`,
+     committed with outcome PASS.
+   - Tag a commit after that verdict is merged.
+   - `run_sweep.py` refuses to start, even the dry run, unless the verdict is a
+     PASS and the code at the tag is the code that passed. Code here means `src/`,
+     `scripts/`, `configs/`, `pyproject.toml` and `requirements.txt`; docs and
+     results may differ.
 
 **The first run also re-verifies [constraints-kaggle.txt](../constraints-kaggle.txt)**
 (CLAUDE.md §4). Compare the environment record with it. If a version differs,
@@ -112,7 +120,9 @@ it stops if a file differs. The sweep then does three things:
 stopped by the time limit. Results are written one file per run, as each run
 finishes, so whatever Kaggle keeps is usable. Check this on the first long run. If
 Kaggle keeps nothing, split the sweep before it reaches the limit: run it as
-several sweep files with fewer categories each.
+several sweep files with fewer categories each. A sanity sweep cannot simply be
+split: each stage of the criterion names exactly one sweep. Splitting one is a
+criterion change, made and approved before the run.
 
 **Also not verified:**
 
@@ -138,15 +148,19 @@ Both are read from the first sweep's progress log and disk-usage lines.
 3. Check the progress log (`results/sweeps/<name>/progress.jsonl`). It should end
    in `sweep_end`, with no `run_failed`. The `git_commit` in `sweep.json` should be
    the tag's commit.
-4. For the sanity sweep, write the comparison report:
+4. For a sanity sweep, write the comparison report and verdict:
 
    ```bash
-   .venv/bin/python scripts/compare_sanity.py --sweep sweeps/sanity_anomalydino_448.yaml
+   .venv/bin/python scripts/compare_sanity.py --sweep sweeps/sanity_anomalydino_672_dev.yaml   # stage A
+   .venv/bin/python scripts/compare_sanity.py --sweep sweeps/sanity_anomalydino_448.yaml       # stage B
    ```
 
-   The script reads the criterion from `docs/sanity_check.md`. It writes
-   `results/reports/sanity_anomalydino_448.md`. The report states whether the
-   criterion at the results' commit is identical to the one used.
+   The script reads the criterion from `docs/sanity_check.md` and picks the
+   stage by sweep name. It writes `results/reports/<sweep>.md` and
+   `results/reports/<sweep>.json`; stage B's sweep requires the second file. The
+   report states whether the criterion at the results' commit is identical to
+   the one used. For stage B, it also states whether stage A's verdict is a PASS
+   for the same code.
 5. Commit the results and the report on the branch, push, and open a PR. The PR
    body names the tag, the sweep and the Kaggle notebook version.
 
