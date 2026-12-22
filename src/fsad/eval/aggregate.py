@@ -31,6 +31,24 @@ commit, or no ``git_dirty`` field, is always refused: missing provenance is not
 an exploratory result but an unusable one. :func:`aggregate` and
 :func:`summarise` remain the primitives on bare numbers. Reported numbers come
 from results files, so they go through the record functions.
+
+Purpose
+-------
+Every results file carries a ``purpose`` (:mod:`fsad.utils.purpose`). The record
+functions also check it, through :func:`check_purposes`:
+
+- every record must carry a known ``purpose``, or it is refused;
+- records with different purposes are refused unless the caller passes
+  ``allow_mixed_purposes=True``, and the output is then labelled
+  ``"purpose": "mixed"``, never ``"experiment"``;
+- ``sanity_check`` and ``precision_check`` records never share an aggregate with
+  ``experiment`` records. ``allow_mixed_purposes`` does not lift this.
+
+So an aggregate labelled ``"purpose": "experiment"`` holds experiment records
+only. A sanity check exists to compare our implementation with published
+numbers, and a precision check to measure the float16 cache. Neither is a draw
+of the research plan, and pooling them with draws would change the number being
+reported.
 """
 
 from __future__ import annotations
@@ -41,14 +59,18 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 import numpy as np
 import numpy.typing as npt
 
+from fsad.utils.purpose import CHECK_PURPOSES, PURPOSES
+
 __all__ = [
     "NaNInAggregateError",
+    "PurposeError",
     "UnreportableProvenanceError",
     "Aggregate",
     "Summary",
     "aggregate",
     "aggregate_results",
     "check_provenance",
+    "check_purposes",
     "summarise",
     "summarise_results",
     "STATISTICS",
@@ -331,6 +353,59 @@ def check_provenance(
     }
 
 
+class PurposeError(ValueError):
+    """Records whose ``purpose`` labels may not be aggregated together."""
+
+
+def check_purposes(
+    records: Iterable[Mapping[str, Any]], *, allow_mixed_purposes: bool = False,
+    name: str = "inputs",
+) -> dict[str, Any]:
+    """Refuse records whose purposes may not share an aggregate.
+
+    Returns the block written beside the aggregate: ``purpose`` (the single
+    purpose of all records, or ``"mixed"``) and ``purposes``, the count of
+    records per purpose.
+
+    Raises:
+        PurposeError: a record has no known ``purpose`` (always); experiment
+            records are mixed with sanity_check or precision_check records
+            (always); or the records have more than one purpose and
+            ``allow_mixed_purposes`` is False.
+    """
+    records = list(records)
+    if not records:
+        raise ValueError(f"{name} is empty; there is nothing to aggregate")
+    bad = [i for i, r in enumerate(records) if r.get("purpose") not in PURPOSES]
+    if bad:
+        raise PurposeError(
+            f"{len(bad)} of {len(records)} {name} have no known purpose (first at "
+            f"index {bad[0]}: {records[bad[0]].get('purpose')!r}); every record "
+            f"needs one of {PURPOSES}. This is refused even with allow_mixed_purposes."
+        )
+    counts: dict[str, int] = {}
+    for r in records:
+        counts[r["purpose"]] = counts.get(r["purpose"], 0) + 1
+    checks = sorted(CHECK_PURPOSES & set(counts))
+    if "experiment" in counts and checks:
+        raise PurposeError(
+            f"{name} mix experiment records with {checks} records ({counts}). "
+            "Sanity and precision checks are not draws of the research plan and "
+            "never enter an experiment aggregate; allow_mixed_purposes does not "
+            "change this."
+        )
+    if len(counts) > 1 and not allow_mixed_purposes:
+        raise PurposeError(
+            f"{name} have different purposes ({counts}). Aggregate each purpose "
+            "separately, or pass allow_mixed_purposes=True; the aggregate is then "
+            "labelled purpose 'mixed'."
+        )
+    return {
+        "purpose": next(iter(counts)) if len(counts) == 1 else "mixed",
+        "purposes": dict(sorted(counts.items())),
+    }
+
+
 def _metric_values(records: Sequence[Mapping[str, Any]], metric: str) -> list[float]:
     absent = [i for i, r in enumerate(records) if metric not in r]
     if absent:
@@ -345,17 +420,21 @@ def aggregate_results(
     *,
     exploratory: bool = False,
     allow_nan: bool = False,
+    allow_mixed_purposes: bool = False,
 ) -> dict[str, Any]:
     """Aggregate ``metric`` over result records, checking provenance first.
 
     Returns :meth:`Aggregate.as_dict` merged with the provenance block from
-    :func:`check_provenance`, so ``exploratory`` and ``n_nan`` are always in
-    what gets written to the results file.
+    :func:`check_provenance` and the purpose block from :func:`check_purposes`,
+    so ``exploratory``, ``purpose`` and ``n_nan`` are always in what gets written
+    to the results file.
     """
     records = list(records)
     provenance = check_provenance(records, exploratory=exploratory, name=f"{metric} records")
+    purposes = check_purposes(records, allow_mixed_purposes=allow_mixed_purposes,
+                              name=f"{metric} records")
     agg = aggregate(_metric_values(records, metric), statistic, allow_nan=allow_nan, name=metric)
-    return {"metric": metric, **agg.as_dict(), **provenance}
+    return {"metric": metric, **agg.as_dict(), **provenance, **purposes}
 
 
 def summarise_results(
@@ -364,9 +443,13 @@ def summarise_results(
     *,
     exploratory: bool = False,
     allow_nan: bool = False,
+    allow_mixed_purposes: bool = False,
 ) -> dict[str, Any]:
-    """:func:`summarise` over result records, with the same provenance rule."""
+    """:func:`summarise` over result records, with the same provenance and
+    purpose rules as :func:`aggregate_results`."""
     records = list(records)
     provenance = check_provenance(records, exploratory=exploratory, name=f"{metric} records")
+    purposes = check_purposes(records, allow_mixed_purposes=allow_mixed_purposes,
+                              name=f"{metric} records")
     summary = summarise(_metric_values(records, metric), allow_nan=allow_nan, name=metric)
-    return {"metric": metric, **summary.as_dict(), **provenance}
+    return {"metric": metric, **summary.as_dict(), **provenance, **purposes}
