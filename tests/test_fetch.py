@@ -136,7 +136,7 @@ def test_path_traversal_is_refused(tmp_path):
     assert not (tmp_path / "escape.txt").exists()
 
 
-def test_script_requires_the_licence_flag(tmp_path, capsys):
+def test_script_refuses_without_licence_acceptance(tmp_path, capsys):
     import importlib.util
 
     from fsad.utils.provenance import repo_root
@@ -144,5 +144,6 @@ def test_script_requires_the_licence_flag(tmp_path, capsys):
     spec = importlib.util.spec_from_file_location("fetch_mvtec", repo_root() / "scripts" / "fetch_mvtec.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert mod.main(["--data-root", str(tmp_path / "d"), "--work-dir", str(tmp_path / "w")]) == 1
+    assert mod.main(["--data-root", str(tmp_path / "d"), "--work-dir", str(tmp_path / "w"),
+                     "--mvtec-licence-accepted", "no"]) == 1
     assert "accept" in capsys.readouterr().err

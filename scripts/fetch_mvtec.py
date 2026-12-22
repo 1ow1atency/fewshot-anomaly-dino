@@ -5,7 +5,7 @@ For the Kaggle fetch notebook; never run it to put the dataset on a development
 machine. Accept MVTec's licence terms on their website first:
 
     python scripts/fetch_mvtec.py --data-root /kaggle/working/mvtec_data \\
-        --work-dir /tmp/mvtec_download --accept-mvtec-licence \\
+        --work-dir /tmp/mvtec_download --mvtec-licence-accepted yes \\
         --json-out /kaggle/working/mvtec_data/fetch_report.json
 
 The server's ETag and size must match docs/datasets.md, the archive's MD5 must
@@ -31,8 +31,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="directory that will hold mvtec_anomaly_detection/ (DATA_ROOT)")
     parser.add_argument("--work-dir", type=Path, required=True,
                         help="where the 5.26 GB archive is downloaded; deleted after unless --keep-archive")
-    parser.add_argument("--accept-mvtec-licence", action="store_true",
-                        help="confirm you accepted MVTec's terms (CC BY-NC-SA 4.0) on their website")
+    parser.add_argument("--mvtec-licence-accepted", choices=("yes", "no"), required=True,
+                        help="'yes' only once you accepted MVTec's terms (CC BY-NC-SA 4.0) on their website")
     parser.add_argument("--keep-archive", action="store_true")
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         report = fetch_mvtec(args.data_root, work_dir=args.work_dir,
-                             accepted_licence=args.accept_mvtec_licence,
+                             accepted_licence=args.mvtec_licence_accepted == "yes",
                              keep_archive=args.keep_archive, progress=progress)
     except FetchError as exc:
         print(f"error: {exc}", file=sys.stderr)
