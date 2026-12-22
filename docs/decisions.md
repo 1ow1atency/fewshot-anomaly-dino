@@ -11,8 +11,9 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. **As of 2026-12-22 every entry is Decided**;
-where an entry was first drafted as a proposal, its status line says so.
+built on it without a decision. ADR-001 to ADR-009 are Decided; where one was
+first drafted as a proposal, its status line says so. **ADR-010 is Proposed and
+awaits review.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -29,6 +30,85 @@ run or reported, the constraint is repeated in
 | ADR-007 | N = 30 support draws in stage 1, not 50 | **Decided** |
 | ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | **Decided** |
 | ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | **Decided** |
+| ADR-010 | Pixel metrics are computed at native ground-truth resolution | *Proposed* |
+
+---
+
+## ADR-010 — Pixel metrics are computed at native ground-truth resolution
+
+**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+
+**Decision.** Pixel AUROC and AUPRO are computed at the **ground-truth mask's own
+resolution**. The anomaly map is bilinearly upsampled to the mask; **the mask is
+never resized**. Config key `eval.pixel_metric_resolution`, default `native`
+([configs/eval.yaml](../configs/eval.yaml)), implemented in
+`fsad.eval.resolution.prepare_pixel_metric_inputs`. An integer value resizes both
+to that square instead, for sensitivity checks only.
+
+**Why.** Four reasons, strongest first.
+
+1. **The official scorer requires it.** MVTec's evaluation README states that
+   anomaly maps "must contain real-valued anomaly scores and their size must
+   match the one of the original dataset images". `native` is therefore the only
+   setting whose numbers can be checked directly against the official tool —
+   which matters, because that tool is the reference this project's AUPRO is
+   pinned to (see `tests/test_metrics.py` and
+   [datasets.md §1.7](datasets.md#17-metric-detail-from-the-official-scorer)).
+
+2. **Downsampling a mask deletes regions, and AUPRO counts regions.** A 2x2
+   defect in a 256x256 mask disappears entirely under nearest-neighbour
+   reduction to 16x16. It does not become a blurred region contributing a low
+   overlap — it leaves the denominator, and the score goes *up*. AUPRO exists
+   precisely to stop a detector being rewarded for ignoring small defects, so a
+   preprocessing step that removes small defects defeats the metric. This is
+   demonstrated, not asserted: `test_resizing_masks_warns_when_regions_disappear`
+   constructs the case, and the helper warns with the count whenever it happens.
+
+3. **The comparability argument for resizing is weaker than it appears.** It
+   would be a good reason if the literature had a stated convention to match. It
+   does not. Checked directly: **neither PatchCore nor AnomalyDINO states the
+   resolution at which it computes pixel AUROC or PRO, nor whether ground-truth
+   masks are resized.** Both state only that the patch-level map is bilinearly
+   upsampled and Gaussian-smoothed with sigma = 4 (PatchCore §3.3, AnomalyDINO
+   §3.1). PatchCore's phrase is "to match the original input resolution", which
+   is ambiguous between the network input and the dataset image. Both report
+   that localisation improves with higher *input* resolution, which is consistent
+   with scoring at map resolution but does not establish it. So matching a
+   resized convention would mean guessing at an unstated one; stating ours
+   plainly is strictly better than silently adopting a convention that may not
+   exist.
+
+4. **Cost is already bounded.** [research_plan.md §3.1](research_plan.md#31-metrics)
+   restricts pixel metrics to reference-config cells and the frozen VisA run, so
+   native resolution applies to a small fraction of the ~19,440 cells. The
+   expensive part of AUPRO is the threshold sweep, not the pixel count, and
+   `pixel_auroc` holds 1 MiB regardless of resolution. Native costs roughly 16x
+   the pixels of a 256x256 evaluation on a 1024x1024 category, on a job already
+   scoped to run a handful of times.
+
+**The cost we accept.** Upsampling blurs region boundaries, so a *perfect* coarse
+prediction cannot score exactly 1.0: a map marking precisely the right block
+reaches about 0.998 AUPRO, not 1.000 (`test_prepared_inputs_feed_the_metrics`).
+This is a real penalty, and a coarse-grid method pays more of it than a
+fine-grid one. It is accepted because it is **uniform and small** — every method
+pays it in proportion to its output resolution, which is a genuine property of
+the method, not an artefact. Mask downsampling, by contrast, is not uniform: it
+biases comparisons in favour of detectors that miss small defects. A small
+honest penalty beats a bias.
+
+**Commits us to.**
+
+- Stating the evaluation resolution in **every** table that reports pixel AUROC
+  or AUPRO, since the literature does not state its own.
+- Not comparing our pixel-level numbers against published ones without that
+  caveat attached — this joins the comparability caveats already in
+  [research_plan.md §3.3](research_plan.md#33-comparability-caveats-carried-from-the-literature-review).
+- Reporting any resized run as a sensitivity check, never as a headline.
+
+**Still open, deliberately.** The Gaussian smoothing both papers apply before
+scoring (sigma = 4) is part of *producing* the map, not of scoring it, and is not
+settled here. It belongs with the scorer configuration and should get its own
+decision once the pipeline exists.
 
 ---
 

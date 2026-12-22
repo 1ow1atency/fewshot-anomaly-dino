@@ -1,0 +1,39 @@
+# Evaluation defaults.
+#
+# Shared by every experiment config unless that config overrides a key. Values
+# here are decisions, not conveniences: each is recorded in docs/decisions.md and
+# changing one changes what the reported numbers mean.
+
+eval:
+  # Resolution at which pixel AUROC and AUPRO are computed. ADR-010.
+  #
+  #   native  the anomaly map is bilinearly upsampled to the ground-truth mask
+  #           and the mask is never resized. This is the only setting whose
+  #           numbers are directly checkable against MVTec's official scorer,
+  #           which requires maps at the dataset's own image size.
+  #
+  #   <int>   resize BOTH to <int> x <int>, masks by nearest neighbour. Lossy:
+  #           small ground-truth regions can disappear, and AUPRO averages over
+  #           regions, so a vanished defect leaves its denominator and the score
+  #           rises. Sensitivity checks only, never a headline number.
+  pixel_metric_resolution: native
+
+  # AUPRO integration limit on the false-positive rate. 0.3 is the default in
+  # MVTec's official evaluation code and the value the literature reports.
+  # See docs/datasets.md section 1.7.
+  aupro_fpr_limit: 0.3
+
+  # Score-histogram resolution for the memory-bounded pixel AUROC path.
+  # Measured maximum absolute error against exact sklearn at this setting, on
+  # category-scale synthetic data, is 6.3e-8. See src/fsad/eval/metrics.py.
+  pixel_auroc_bins: 65536
+
+  # Aggregation refuses to average away undefined values. Any nan in a headline
+  # aggregate raises unless allow_nan is set, in which case the nan count is
+  # written beside the number. Rule 1 of CLAUDE.md; src/fsad/eval/aggregate.py.
+  allow_nan_in_aggregates: false
+
+profiling:
+  # Research plan section 3.1: batch size 1, after warm-up, median of 100.
+  latency_warmup_runs: 10
+  latency_timed_runs: 100
