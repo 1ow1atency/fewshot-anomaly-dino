@@ -11,8 +11,9 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-010 are Decided; where one was
-first drafted as a proposal, its status line says so. **ADR-011 is Proposed.**
+built on it without a decision. ADR-001 to ADR-012 are Decided; where one was
+first drafted as a proposal, its status line says so. **As of 2026-12-22 every
+entry is Decided.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -30,15 +31,67 @@ run or reported, the constraint is repeated in
 | ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | **Decided** |
 | ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | **Decided** |
 | ADR-010 | Pixel metrics are computed at native ground-truth resolution | **Decided** |
-| ADR-011 | How a seed becomes a support set | Proposed |
+| ADR-011 | How a seed becomes a support set | **Decided** |
+| ADR-012 | Support manifests behind reported results are committed to git | **Decided** |
+
+---
+
+## ADR-012 — Support manifests behind reported results are committed to git
+
+**Status: Decided by Ali Ekram, 2026-12-22.**
+
+**Decision.** The support manifest behind any reported result must be committed
+to the repository. `results/manifests/` is tracked by git, whitelisted in
+[.gitignore](../.gitignore); everything else under `results/` stays ignored.
+Manifests must never contain image data: only file names and metadata.
+
+**Context.** Rule 2 of [CLAUDE.md](../CLAUDE.md) requires the seed and the
+chosen file names to be written to disk with every run, and
+[research_plan.md §2.6](research_plan.md) defines the manifest that holds them.
+Until now `results/` was entirely ignored, so the manifests existed only on the
+machine that ran the experiment, which for this project is a disposable Kaggle
+or Colab session. A reported number whose support set exists only in a deleted
+notebook session cannot be audited. With ADR-011's scheme a support set can be
+re-derived from its seed, but only if the training pool is identical. The
+committed manifest is the record that shows whether it is: it lists the files,
+and its `pool_sha256` fingerprints the pool they were drawn from.
+
+**What it commits us to.**
+
+- **Commit with the result.** A number goes into the README, the report or a
+  figure only once the manifests behind it are committed. A result without its
+  committed manifests is treated like one without a commit hash: it does not
+  get written down.
+- **No image data, enforced in code.** The manifest schema is closed. The
+  sampler (`fsad.data.sampling`) refuses to write a manifest whose fields differ
+  from `MANIFEST_FIELDS`, whose values are anything but null, bool, int, str or a
+  list of str, or which contains a string longer than 1,024 characters. Tests
+  cover each case. This matters for licensing as well as size: MVTec AD is
+  CC BY-NC-SA 4.0 and its images are not redistributed here (see
+  [datasets.md §5](datasets.md)). Relative file names such as
+  `bottle/train/good/000.png` are not image data.
+- **Never rewritten.** A committed manifest is not edited or regenerated in
+  place. A redraw that disagrees with it raises `ManifestConflictError`
+  (ADR-011), so a mismatch shows up as an error, not as a silent overwrite in
+  git history.
+- **Only manifests.** The whitelist covers `results/manifests/` and nothing
+  else. Features, scorers, metrics files and figures stay ignored; this decision
+  does not make `results/` a place to commit outputs.
+
+**Alternatives considered.** *Keep manifests out of git and attach them to
+notebook outputs*: those outputs are not durable and not reviewable in a pull
+request. *Commit all of `results/`*: this would sweep in feature caches and
+fitted scorers, which are large and fully regenerable.
 
 ---
 
 ## ADR-011 — How a seed becomes a support set
 
-**Status: Proposed by Claude, 2026-12-22. Awaiting the author's decision.**
-Implemented in [`fsad.data.sampling`](../src/fsad/data/sampling.py) so it can be
-reviewed as code; nothing has been run with it.
+**Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, all three
+parts approved as written: the entropy mixes in dataset and category but not
+strategy or `k`; supports are nested across `k`; the permutation is built from
+the raw PCG64 bitstream). Implemented in
+[`fsad.data.sampling`](../src/fsad/data/sampling.py).
 
 **Context.** [research_plan.md §2.6](research_plan.md) fixes the seeds
 (`1000 … 1029`) and requires *common random numbers*: "the same candidate pool
@@ -46,7 +99,7 @@ ordering feeds every strategy at a given seed". It does not say how a seed
 becomes an ordering. That mapping decides which images every reported support
 set contains, so it is recorded here rather than left implicit in code.
 
-**Proposed decision.**
+**Decision.**
 
 1. **Pool.** The category's `train/good` images, sorted by relative path, so
    the result does not depend on the order a filesystem lists files in.

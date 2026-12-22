@@ -309,6 +309,11 @@ results/manifests/{dataset}/{category}/k{K}_{strategy}_seed{SEED}.json
 
 A run that cannot write its manifest fails rather than proceeding.
 
+The manifests behind any reported result are **committed to git**
+(`results/manifests/` is tracked; the rest of `results/` is not) and contain
+file names and metadata only, never image data. See ADR-012 in
+[decisions.md](decisions.md). The seed-to-support derivation is ADR-011.
+
 ---
 
 ## 3. Metrics and reporting
