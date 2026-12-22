@@ -1,0 +1,69 @@
+{
+  "_README": "Reference values produced by MVTec's official MVTec AD evaluation code, run offline. That code is NOT vendored in this repository. Regenerate with scripts/gen_metric_reference.py.",
+  "expected": {
+    "diagonal_connectivity": {
+      "aupro@0.1": 0.09694988653063773,
+      "aupro@0.3": 0.25453885106576807,
+      "aupro@1.0": 0.6130718868225812,
+      "image_auroc_maxpool": 0.0,
+      "n_regions_8conn": 1
+    },
+    "image_inverted": {
+      "image_auroc": 0.0
+    },
+    "image_perfect": {
+      "image_auroc": 1.0
+    },
+    "image_random": {
+      "image_auroc": 0.44
+    },
+    "image_ties": {
+      "image_auroc": 0.6
+    },
+    "inverted": {
+      "aupro@0.1": 0.0,
+      "aupro@0.3": 0.0,
+      "aupro@1.0": 0.0,
+      "image_auroc_maxpool": 0.5,
+      "n_regions_8conn": 4
+    },
+    "perfect": {
+      "aupro@0.1": 1.0,
+      "aupro@0.3": 1.0,
+      "aupro@1.0": 1.0,
+      "image_auroc_maxpool": 1.0,
+      "n_regions_8conn": 4
+    },
+    "random_mixed_regions": {
+      "aupro@0.1": 0.027342490423761776,
+      "aupro@0.3": 0.12391562349871188,
+      "aupro@1.0": 0.41826981193691615,
+      "image_auroc_maxpool": 0.0,
+      "n_regions_8conn": 4
+    },
+    "size_asymmetry": {
+      "aupro@0.1": 0.5250000000000004,
+      "aupro@0.3": 0.5750000000000003,
+      "aupro@1.0": 0.7500000000000002,
+      "n_regions_8conn": 2
+    },
+    "tied_scores": {
+      "aupro@0.1": 0.049610524102626896,
+      "aupro@0.3": 0.15128848843257842,
+      "aupro@1.0": 0.5698279076442123,
+      "image_auroc_maxpool": 0.5,
+      "n_regions_8conn": 4
+    }
+  },
+  "fpr_limits": [
+    0.3,
+    0.1,
+    1.0
+  ],
+  "generated_utc": "2026-12-22",
+  "numpy": "2.1.3",
+  "scipy": "1.16.3",
+  "source_license": "BSD-3-Clause, Copyright 2022 MVTec Software GmbH",
+  "source_md5": "606fd917a433add8cf40ddfcf003d641",
+  "source_url": "https://mvtec-datasets.com/datasets/mvtec_anomaly_detection/mvtec_ad_evaluation.tar.xz"
+}
