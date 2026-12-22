@@ -9,7 +9,9 @@ table named. Our own results, when they exist, will live in `results/` and be
 traceable to a config, a seed, and a commit, per rule 1 of
 [CLAUDE.md](../CLAUDE.md). The two must never be mixed.
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-22. (2026-12-22: added the reference-selection
+sub-thread in §2.1 after related work was pointed out; candidate A re-scoped
+accordingly and the AnomalyDINO protocol claim given an exact page citation.)
 
 ---
 
@@ -125,6 +127,100 @@ characterising which images to pick.
 [arXiv:2405.14529](https://arxiv.org/abs/2405.14529).
 **The direct baseline for this project.** Treated in detail in
 [§6](#6-what-anomalydino-already-establishes).
+
+**VisionAD / "Search is All You Need"** — Wang, Guo, Gao, Wang, Xiong, Hu et al.,
+[arXiv:2504.11895](https://arxiv.org/abs/2504.11895).
+A search-based few-shot framework. Selects support images **randomly**, then
+expands the support set with view transformations applied identically to query
+and support. Carries a protocol critique worth taking seriously (p. 12): it
+argues that *k*-shot should count **samples, not images**, and that future work
+should collect several distinct views per sample — i.e. that "4-shot" is
+ambiguous across papers.
+
+**RadioCore** — Ali, Iqbal, Khan & Abdulrahman, **CVPR 2026 Workshop**
+(4th Workshop on Vision Based Industrial Inspection),
+[CVF Open Access](https://openaccess.thecvf.com/content/CVPR2026W/VISION26/papers/Ali_RadioCore_Few-Shot_Industrial_Anomaly_Segmentation_with_Multi-Scale_Radio_ViT_Features_CVPRW_2026_paper.pdf).
+Training-free patch-based few-shot segmentation on multi-scale features from an
+agglomerative vision foundation model; 1/2/4-shot on MVTec-AD and VisA, with
+**random** reference sampling over three runs, mean and std reported. Note this
+is a workshop paper, not CVPR main conference.
+
+**PADFormer** — Wang, Qian, Yu, Lu, Wang, Zhang et al., **ECCV 2026 (Oral)**,
+[arXiv:2608.04210](https://arxiv.org/abs/2608.04210).
+Pose-agnostic AD from sparse views. Includes a reference-selection analysis
+comparing best / random / worst neighbour choices.
+
+### 2.1 Reference-set selection — a distinct, already-active sub-thread
+
+**This sub-thread is the reason candidate gap A had to be re-scoped
+([candidate A](#candidate-a-re-scoped--a-controlled-study-of-support-set-sensitivity-and-selection)).**
+Neither "which support images you pick matters" nor "pick them by diversity
+instead of at random" is an open observation. Both are in the literature, and
+the following entries were read to establish exactly how far they go.
+
+**ResAD** — Yao, Chen, Gao, Zhai & Zhang, **NeurIPS 2024 (Spotlight)**,
+[arXiv:2410.20047](https://arxiv.org/abs/2410.20047).
+Main paper uses few-shot references that are "randomly selected and then fixed",
+and explicitly forward-references its own discussion of the problem.
+**Appendix A.2, "Discussion on Few-Shot Normal Sample Selection Strategy"
+(pp. 14–15)** states that random, fixed selection "will raise concerns about
+whether random selection is reasonable and whether it may lead to insufficient
+representation", and proposes as "a feasible method" clustering all available
+normal samples (e.g. **KMeans**), distributing the budget evenly across
+clusters, and preferring samples closest to each centre. It also notes that for
+large reference sets PatchCore-style coreset selection is more efficient and
+representative. Appendix (p. 17, Table 8) additionally reports two further
+random groups of 4-shot references to show robustness. **So: the KMeans idea is
+proposed here, as a suggestion, not implemented or evaluated.**
+
+**SuperAD** — Zhang, Chen, Cheng, Wu, Sun, Han et al., CVPR 2025 VAND 3.0
+Workshop Challenge Track 1, [arXiv:2505.19750](https://arxiv.org/abs/2505.19750).
+**Implements the thing.** Builds a memory bank of 16 normal reference images by
+extracting **DINOv2 CLS-token representations of all training images** and
+applying "the same greedy coreset selection method as used in PatchCore" to them
+(p. 3). Its analysis section (p. 5) states plainly that with randomly selected
+images "many normal regions are incorrectly identified as anomalies due to the
+lack of sufficiently similar patterns in the memory bank", and proposes "greedy
+coreset selection strategy rather than random sampling" to increase diversity
+and reduce false positives. **So: DINOv2-CLS + greedy coreset reference
+selection already exists.** What it does not contain is a controlled comparison
+against random at matched small k over many draws — it is a 7-page challenge
+report, fixes 16 references, and reports no selection ablation.
+
+**RareCLIP** — He, Cao, Peng & Xie, **ICCV 2025**, pp. 24478–24487,
+[CVF Open Access](https://openaccess.thecvf.com/content/ICCV2025/html/He_RareCLIP_Rarity-aware_Online_Zero-shot_Industrial_Anomaly_Detection_ICCV_2025_paper.html),
+code at [github.com/hjf02/RareCLIP](https://github.com/hjf02/RareCLIP).
+Proposes Sequential Coreset Sampling and **compares it against Random Sampling,
+K-means Clustering Sampling and Greedy Coreset Sampling**. This is the closest
+existing head-to-head of exactly the strategies in RQ2. The setting differs
+importantly: RareCLIP is **online zero-shot**, and the sampling reduces an
+accumulating memory bank of *patch features* rather than choosing *which
+labelled normal images* form a few-shot support set. The comparison is therefore
+suggestive for us but not substitutable.
+
+**SubtleDC** — Shinde, **CVPR 2026 Workshop** (SVC),
+[CVF Open Access](https://openaccess.thecvf.com/content/CVPR2026W/SVC/html/Shinde_SubtleDC_Drift-Guided_Coreset_Selection_for_Robust_Few-Shot_Industrial_Anomaly_Detection_CVPRW_2026_paper.html).
+Drift-guided coreset selection for few-shot memory banks under post-training
+quantization. Measures quantization drift by patch-level cosine similarity and
+uses a Drift Score to choose **how many** normal images to use. Evaluated on
+MVTec AD (15 categories) and VisA (12 categories) with **ResNet-18 and
+EfficientNet-B0** under FP32/INT8/NF4 across three seeds, and reports
+"notably lower variance than random selection". **This is the closest published
+claim to RQ1's variance result** — but on CNN backbones, with a
+quantization-specific criterion, and aimed at support-set *size* rather than
+membership.
+
+**Geometry over Density** — Li, Qin, Li, Peris, Bauer, Zimmermann et al.,
+[arXiv:2605.03410](https://arxiv.org/abs/2605.03410).
+Few-shot **cross-domain OOD detection**, not industrial AD — but it runs the
+coreset ablation we would run, reporting roughly +1.00% average AUROC for
+Facility Location selection over a random baseline at 86.83%. A useful prior on
+effect size: **small**. Worth citing as a reason to expect a modest result.
+
+**Sequential PatchCore** — Mao, Fulir, Garth & Gospodnetić,
+[arXiv:2501.09579](https://arxiv.org/abs/2501.09579).
+Coreset construction for surface inspection with synthetic impurities; relevant
+to memory-bank construction cost rather than to reference-image choice.
 
 ---
 
@@ -305,14 +401,49 @@ establishes:
    failure mode where PCA masking breaks on close-up shots where the object
    covers more than about half the patches.
 
-**The protocol detail that matters most**, quoted in substance from the paper's
-own experimental section: the three runs behind every "± std" are **not random
-seeds**. The authors set the reference set to the *first k, second k, and third
-k* training samples for the three runs respectively, explicitly for
-reproducibility. So the reported variance reflects three fixed, adjacent slices
-of the training split — not the spread over arbitrary support sets. This is a
-reasonable engineering choice and it is honestly documented, but it is **not** an
-estimate of support-set sensitivity, and it is the opening for candidate gap A.
+6. **That support-set choice matters at all.** This is AnomalyDINO's own
+   observation, not an opening we found. See below — it is why candidate A had
+   to be re-scoped.
+
+**The protocol detail that matters most — exact citation.** The three runs
+behind every "± std" are **not random seeds**. In
+[arXiv:2405.14529v3](https://arxiv.org/abs/2405.14529), **Section 4
+("Experiments"), "Evaluation Metrics" paragraph, footnote 4, on page 6**, the
+authors state that the randomness stems from the choice of reference samples
+X_ref, and that for straightforward reproducibility they simply set X_ref to the
+first k, second k and third k train samples for the three different runs
+respectively. *(Verified by text extraction from the v3 PDF; the same sentence
+appears in the arXiv HTML as `footnote4` inside section `S4`.)*
+
+So the reported variance reflects three fixed, adjacent slices of the training
+split rather than the spread over arbitrary support sets. That is a defensible
+engineering choice, honestly documented — but it is not an estimate of
+support-set sensitivity.
+
+**And the paper already says support choice matters.** Two places, both verified
+by text extraction from the v3 PDF:
+
+- **Appendix A ("Detailed experimental results"), page 12**: in the few-shot
+  regime — and, they note, not for a sufficiently populated memory bank — the
+  results crucially depend on the chosen reference image(s). The text names the
+  evidence: high variances predominantly in the 1- and 2-shot settings for
+  category *Capsule* in MVTec-AD and *Cashew* and *PCB4* in VisA.
+- **Appendix B.2, "The importance of informative reference samples", page 14**:
+  a qualitative failure-case analysis. If the reference sample does not resemble
+  all concepts of normality, the memory bank fails to capture the nominal
+  distribution — their worked example is *Capsule*, where a reference rotated so
+  the imprinted text is hidden causes the text on a normal test sample to be
+  flagged as anomalous. They note the effect is specific to the few-shot setting
+  and that variance falls notably as references are added.
+
+**Consequence for this project, stated plainly.** "Support-set choice matters in
+few-shot AD" is **established by the baseline itself**. We cannot present it as
+a finding. What Appendix B.2 provides is a *qualitative failure case over three
+deterministic slices*; what it does not provide is a quantitative distribution
+over many draws, a comparison between selection strategies, or any statement
+about whether the variance is large relative to the margins that separate
+published methods. That residue — and only that residue — is what candidate A
+can address.
 
 Also now established, and worth not re-deriving:
 
@@ -349,6 +480,12 @@ what the paper states about its own evaluation.
 | VerdictAD | 1, 2, 4 | 3 random seeds | Randomly selected normal images from the official train split | Preprint |
 | MuSc | — (zero-shot) | — | **None — uses the unlabelled test set** | Transductive; incompatible with our rule 2 |
 | ObjectCore | 1, 2, 4 | not read | Few normal images, category-agnostic | WACV 2026 |
+| ResAD | 2, 4 | 1 main + 2 extra groups (App. Tab. 8) | **Randomly selected and then fixed**; KMeans proposed in App. A.2 but not run | NeurIPS 2024 spotlight |
+| SuperAD | 16 refs (fixed) | not reported | **Greedy coreset over DINOv2 CLS features** of all train images | Challenge report; no random-vs-coreset ablation |
+| RareCLIP | — (online zero-shot) | not read | Random / K-means / greedy coreset / sequential coreset **compared** — but over accumulating *patch* features | ICCV 2025 |
+| SubtleDC | low support sizes | 3 seeds | Drift-score selection of **how many** normals; ResNet-18 & EfficientNet-B0 | CVPRW 2026; reports lower variance than random |
+| RadioCore | 1, 2, 4 | 3 runs | Random | CVPR 2026 **workshop** |
+| VisionAD ("Search is All You Need") | 1, 2, 4 | not read | Random, then view-augmented | Argues k-shot should count samples, not images |
 
 **Implication for our protocol.** To be comparable with the baseline we must
 report k ∈ {1, 2, 4, 8, 16} on MVTec AD and VisA. To be *better* than the
@@ -357,6 +494,13 @@ with recorded seeds and recorded file names** (already mandated by rule 2 of
 CLAUDE.md) and report more than 3 draws. Where we compare against AnomalyDINO's
 published figures we must note that theirs are first-k/second-k/third-k slices,
 not random draws — otherwise the comparison is unfair in our favour.
+
+Two further cautions from this table. First, **repeat counts across the field
+are 1–3**, which is the premise of RQ1 rather than an incidental detail. Second,
+**"k-shot" is not consistently defined**: VisionAD argues it should count
+samples rather than images, so papers collecting multiple views per physical
+sample are not strictly comparable with papers counting images. Any claim we
+make about k must state which we mean.
 
 ---
 
@@ -427,48 +571,138 @@ is established. A defensible B.Tech contribution is therefore more likely to be
 about **how we measure, how robust it is, or whether it transfers** than about a
 new scoring trick.
 
-### Candidate A — How much does *which* support images you pick actually matter?
+### Candidate A (re-scoped) — a controlled study of support-set sensitivity and selection
 
-**Research question.** At fixed k, how much of few-shot AD performance varies
-with the *choice* of support images, and can a cheap label-free selection rule
-(coverage/diversity in DINOv2 feature space) reliably beat random selection?
+**Scope correction.** An earlier draft of this section proposed "discovering"
+that support choice matters and that diversity-based selection might help. That
+was wrong, and the prior work in [§2.1](#21-reference-set-selection--a-distinct-already-active-sub-thread)
+is why. Stated explicitly before anything else:
 
-**Why it is not already answered.** AnomalyDINO's three runs are the first k,
-second k and third k training samples — deterministic adjacent slices, stated in
-its own experimental section — so its ± std is not an estimate of support
-sensitivity. CAReg ([arXiv:2406.08810](https://arxiv.org/abs/2406.08810), TNNLS
-2024) claims to *reduce* support-set variance, but by changing the method
-(registration training), not by characterising which images to choose; it reports
-10 random support sets without comparing selection strategies. Recent preprints
-(VerdictAD, and others) use 3 random seeds and report mean ± std, treating the
-variance as noise to average away rather than as the object of study. I found no
-verified paper that systematically compares selection strategies at fixed k with
-the full distribution reported.
+#### What is NOT novel
 
-**Experiment.** Fix a faithful DINOv2 patch-NN pipeline. For each category of
-MVTec AD and VisA and each k ∈ {1, 2, 4, 8}, draw N ≈ 25 support sets per
-strategy — random; farthest-point / k-center coverage; k-medoids; and
-"most typical" (nearest the category mean) — sampling **only from train/good**,
-recording every seed and file name. Report the full distribution (min, median,
-max, IQR), not just mean ± std, plus the gap between best and worst support set.
+| Claim | Already established by |
+|---|---|
+| Few-shot results depend strongly on which reference images are chosen | **AnomalyDINO itself** — App. A p. 12 (names *Capsule*, *Cashew*, *PCB4* as high-variance) and **App. B.2 "The importance of informative reference samples"** p. 14 |
+| Variance is worst at 1–2 shots and falls as references are added | AnomalyDINO App. A p. 12 and App. B.2 p. 14 |
+| Random selection is questionable; cluster-based (KMeans) selection is a sensible alternative | **ResAD** App. A.2, pp. 14–15 (NeurIPS 2024 spotlight) — proposed, not evaluated |
+| Greedy coreset selection over **DINOv2 CLS features** of training images, instead of random sampling, as a reference-selection method | **SuperAD** pp. 3, 5 — implemented |
+| Random vs K-means vs greedy coreset vs sequential coreset compared head-to-head | **RareCLIP** (ICCV 2025) — in an online zero-shot patch-bank setting |
+| Diversity-aware selection lowers variance versus random selection | **SubtleDC** (CVPRW 2026) — CNN backbones, quantization setting |
+| Diversity/coreset selection yields only small average gains | **Geometry over Density** — ≈ +1.0 AUROC over random, in few-shot cross-domain OOD |
 
-**Compute on one T4, ~30 GPU-h/week.** The key property is that features are
-extracted **once per image and cached**; every (k, strategy, draw) then reuses
-them, so the expensive part does not scale with N. Feature extraction over MVTec
-AD (15 categories) and VisA (12) at 448 is a few GPU-hours. Scoring is dominated
-by nearest-neighbour search, which is small at k ≤ 8. Estimate: **one to two
-weeks** within budget, with headroom. This is the cheapest of the four.
+A project cannot claim the observation, the idea, or the mechanism. What is left
+is narrower: **nobody has run these strategies against each other under one
+identical DINOv2 patch-kNN pipeline, at matched small k, over enough draws to
+describe a distribution rather than a mean, and asked whether the resulting
+spread invalidates published rankings.** Every study above reports 1–3 repeats;
+SuperAD fixes 16 references and runs no ablation; RareCLIP's setting is
+zero-shot and operates on patch features; SubtleDC uses CNNs and targets support
+*size* under quantization.
 
-**Risk of a negative result.** Moderate. Selection strategies may not beat random
-by any margin that survives the variance — plausible, since DINOv2 features are
-strong and normal images within a category are fairly interchangeable.
+#### What would be novel, stated conservatively
 
-**What we learn even if negative.** A quantified variance budget for the field's
-standard protocol: if the best-versus-worst support gap at k=1 exceeds the
-margins separating published methods, then **three-run reporting cannot support
-the rankings built on it**. That is a real, citable protocol finding, it is
-honest, and it directly justifies the stricter protocol this project already
-commits to. A negative result here is still a result.
+Not a method. A **measurement**: a like-for-like quantification of how much
+support-set choice moves few-shot AD, whether any label-free selection rule
+beats random once the full distribution is visible, and whether such a rule
+survives transfer to a dataset it was not chosen on. The honest headline is
+"how much does this actually matter, and does the field's 3-run protocol support
+its own conclusions", not "we propose diversity selection".
+
+#### Research questions
+
+**RQ1 — Sensitivity.** Over many random support draws (target N ≈ 30 per
+category per k) at k ∈ {1, 2, 4, 8}, what is the **distribution** — not just
+mean ± std — of image- and pixel-level performance? How does it compare for
+**DINOv2 (ViT-S/14)** versus a **CNN backbone (WideResNet-50, the PatchCore
+default)**? And critically: **is the interquartile range, or the best-minus-worst
+gap, larger than the margins separating published methods** in the
+[reported-results table](#reported-results-from-the-papers-not-ours)? From
+AnomalyDINO's Table 2, WinCLIP+ → AnomalyDINO-S at 1-shot is a 3.5-point AUROC
+gap, and the 4-shot gap between AnomalyDINO-S (448) and (672) is 0.1 — if
+support spread exceeds the latter, resolution comparisons at that granularity
+are not supported by 3 runs.
+
+**RQ2 — Selection.** Under one identical patch-kNN pipeline, with only the
+selection rule varying: **random**, **K-means medoids** (the ResAD proposal,
+actually implemented), **greedy coreset over DINOv2 CLS features** (the SuperAD
+rule, reproduced at matched small k), and at least one further label-free rule
+from the literature — candidates being **sequential coreset** (RareCLIP) and
+**facility-location** (Geometry over Density). Report the full distribution for
+each, and the gain *relative to the sensitivity measured in RQ1*. A selection
+rule that improves the mean by less than the spread it is competing against has
+not earned a recommendation.
+
+**RQ3 — Cross-domain.** Choose the selection strategy **and** the pipeline
+hyperparameters (resolution, layer, aggregation) on **MVTec AD only, using
+train/good splits only**, then evaluate **frozen** on **VisA**. Does the winning
+strategy stay the winner? This is the question none of the prior work asks —
+SuperAD, RareCLIP and SubtleDC each fix a strategy and report on the datasets
+they tuned on.
+
+**RQ4 (optional) — Contaminated support sets.** How fast does performance
+degrade when one of k support images is not actually normal?
+
+*How to do RQ4 without test-set leakage.* The obvious approach — draw
+contaminants from the test split's anomalous images — touches test data and is
+**not permitted** by rule 2 of [CLAUDE.md](../CLAUDE.md). Three admissible
+options, in order of preference:
+
+1. **Synthetic corruption of train/good images only.** Apply defect-like
+   corruptions (cut-paste from other *train/good* images, local blur, scratch
+   synthesis) to a train/good image and insert it as a contaminant. Nothing from
+   test is read. The limitation — synthetic defects are not real defects — must
+   be stated, not hidden.
+2. **Cross-category contamination.** Insert a train/good image from a
+   *different* category as the contaminant. Fully leakage-free, and it measures
+   robustness to a gross support error rather than a subtle defect.
+3. **A held-out anomalous split carved from train**, where the dataset provides
+   anomalous training images at all. MVTec AD's train split is normal-only, so
+   this is unavailable there; it must not be faked by borrowing from test.
+
+Whichever is used, the contaminant source is recorded in the results file, and
+the report states that the test split was read exactly once, for scoring.
+
+#### Experiment design
+
+Fix one faithful DINOv2 patch-kNN pipeline. **Cache features once per (image,
+backbone, resolution)**; every (k, strategy, draw) then reuses them, so cost is
+dominated by one extraction pass rather than by N. Sample support sets **only
+from train/good**, recording seed and chosen file names to disk per rule 2.
+Report distributions (min, Q1, median, Q3, max) alongside mean ± std, and always
+report the sensitivity baseline next to any selection gain.
+
+#### Compute on one T4, ~30 GPU-h/week
+
+Feature extraction dominates: MVTec AD (15 categories) + VisA (12) × 2 backbones
+× the resolutions needed for RQ3, a few GPU-hours per (backbone, resolution)
+pass. Scoring at k ≤ 8 is cheap and CPU-feasible. **Estimate: 2–3 weeks**,
+up from the 1–2 weeks claimed before re-scoping, because RQ1 now needs a second
+backbone and RQ3 needs a second dataset evaluated frozen. Still comfortably
+inside budget, and it degrades gracefully: RQ1 alone is a complete result if
+time runs short.
+
+#### Risk of a negative result
+
+**Higher than I previously stated, and now partly known in advance.** Geometry
+over Density reports ≈ +1.0 AUROC for diversity selection over random in a
+related task, and SubtleDC's gain is mainly in *variance* rather than mean. So
+the most likely outcome for RQ2 is **"selection barely beats random on the mean,
+and mainly tightens the spread"** — which is close to what SubtleDC already
+reports for CNNs. Treat a large RQ2 gain as the surprising outcome, not the
+expected one.
+
+#### What we learn even if negative
+
+RQ1 is the load-bearing question and it **cannot return nothing**: it yields a
+number for how much support choice moves performance on DINOv2 versus a CNN. If
+that spread exceeds the margins separating published methods, the finding is
+that **three-run reporting cannot support the rankings built on it** — a protocol
+result, citable, and directly supporting the stricter protocol this project
+already follows. If the spread is small, that is also worth stating: it would
+mean DINOv2 features make few-shot AD robust to support choice, which
+strengthens the case for vision-only pipelines and partially reframes
+AnomalyDINO's own Appendix B.2 caveat as category-specific rather than general.
+RQ3 is informative either way for the same reason.
 
 ### Candidate B — Does the non-learned configuration transfer across datasets?
 
@@ -508,6 +742,10 @@ direction is reportable.
 clean. At k ≤ 8, one contaminated image is 12–100% of the bank. How fast does
 performance degrade, and does a cheap trusted-seed filter recover it?
 
+**Overlap note.** This is now **RQ4 of candidate A**, not an independent gap. If
+A is taken, C comes with it as an optional fourth question; it is retained here
+as a standalone only in case A is rejected.
+
 **Why it is not already answered.** Kalantary & Khoramdel
 ([arXiv:2608.22082](https://arxiv.org/abs/2608.22082), preprint) study exactly
 this for DINOv2 memory banks and report that a small controlled contamination
@@ -515,11 +753,15 @@ rate sharply degrades AUPRC — but on Severstal steel data with large reference
 banks, which is a different regime from k ≤ 8 on MVTec/VisA. The extreme
 few-shot case, where a single bad image dominates, is not covered.
 
-**Experiment.** Inject known anomalous images (from the test split's anomalous
-set — used **only** as injected contamination, never for fitting or threshold
-selection, and reported as such) into the support set at rates 1/k, and measure
-the degradation curve against clean support. Then test a trusted-seed filter:
-keep one verified-normal image, reject candidate support patches far from it.
+**Experiment.** Inject contaminants into the support set at rate 1/k and measure
+the degradation curve against clean support, then test a trusted-seed filter
+(keep one verified-normal image, reject candidate support patches far from it).
+**Contaminants must come from the leakage-free sources listed under RQ4 of
+candidate A** — synthetic corruption of train/good, or cross-category train/good
+images — not from the test split. An earlier draft of this section proposed
+drawing them from the test anomalous set "used only as contamination"; that
+would still read test data to build the model and is forbidden by rule 2 of
+CLAUDE.md. Corrected here.
 
 **Compute.** Low to moderate — reuses the cached-feature pipeline from A.
 Estimate **one to two weeks**.
@@ -555,28 +797,41 @@ useful as a report chapter, but weak as a headline contribution.
 
 ### Recommendation
 
-**Take A as the primary, with C as a secondary axis.** My reasoning:
+**Still A, but as a measurement study and with reduced expectations** — and the
+re-scoping genuinely weakened it, so this is a narrower recommendation than the
+one in the previous draft.
 
-1. **A is cheap and finishes.** It reuses one cached-feature pipeline, fits
-   inside 30 GPU-h/week with headroom, and does not depend on downloading four
-   datasets before any result exists. For a final-year project on one T4, a gap
-   that definitely completes beats one that might.
-2. **A cannot be scooped by a better backbone.** It is a measurement result about
-   protocol, so DINOv3 or the next method does not invalidate it.
-3. **A is honest under either outcome** — and the negative outcome (selection
-   does not matter) is itself informative, which is rare and valuable.
-4. **A and C share infrastructure.** Both need "sample support sets, build bank,
-   score, repeat many times". C is roughly a change of sampling distribution, so
-   the marginal cost is small and it makes the contribution two-sided:
-   *which* images you pick, and *how wrong* it goes when they are bad.
-5. **A reinforces the project's own discipline.** The protocol rules in
-   CLAUDE.md stop being bureaucracy and become the subject matter.
+1. **RQ1 is the part that holds up.** Nobody has characterised the distribution
+   of few-shot performance over many draws, compared DINOv2 against a CNN on
+   that axis, or asked whether the spread exceeds the margins the field's
+   rankings rest on. SubtleDC comes closest and uses CNNs under quantization
+   with 3 seeds. RQ1 cannot return nothing.
+2. **RQ2 is now a reproduction-and-comparison, not a proposal.** SuperAD already
+   implements DINOv2-CLS greedy coreset; ResAD already proposes KMeans; RareCLIP
+   already compares the four strategies in a different setting. Our contribution
+   is putting them under one pipeline at matched small k with distributions
+   reported — real, but modest. Expect a small effect (≈1 AUROC, per Geometry
+   over Density).
+3. **RQ3 is the most under-served question** and the one I would protect if time
+   runs short after RQ1. No prior work tests whether a selection strategy chosen
+   on one dataset stays best on another.
+4. **It still fits the compute budget** (2–3 weeks) and still reinforces the
+   project's own protocol discipline.
 
-Against A: it is a measurement paper, not a method paper, and some supervisors
-want a new method. If that is the expectation, **B** is the better fit, since
-"configuration transfer audit + a configuration that transfers" has a method-shaped
-deliverable. I would avoid **D** unless your supervisor specifically wants logical
-anomalies, given ObjectCore.
+**Against A, more forcefully than before.** It is a measurement contribution in a
+sub-area that now has at least six papers touching it, and the headline result
+may be "support choice matters about as much as everyone already said, and
+selection helps a little". That is honest and publishable as a workshop-level
+protocol study, but it is not a strong method claim. If your supervisor wants a
+method, **B** (configuration-transfer audit) remains the better fit, and it has
+not been pre-empted in the way A has. I would still avoid **D**, given
+ObjectCore and now also PyramidCore from the same group.
+
+**A genuine alternative worth raising with your supervisor:** fold RQ1 and RQ3
+into candidate B. "Which support images, which resolution, which layer — chosen
+on MVTec, evaluated frozen on VisA" is one coherent study of *how much of
+published few-shot performance is selection and configuration rather than
+method*. That framing is larger than A, not yet taken, and still one pipeline.
 
 **Not my decision.** Please take this to your supervisor; I have deliberately not
 written any of it into the project configs.
@@ -637,6 +892,19 @@ beyond six names; full lists are in the linked records.
 11. Zhu, J. & Pang, G. *Toward Generalist Anomaly Detection via In-context Residual Learning with Few-shot Sample Prompts*. CVPR 2024. arXiv:2403.06495. https://arxiv.org/abs/2403.06495
 12. Huang, C., Guan, H., Jiang, A., Zhang, Y., Spratling, M., Wang, X. et al. *Few-Shot Anomaly Detection via Category-Agnostic Registration Learning*. TNNLS 2024. arXiv:2406.08810. https://arxiv.org/abs/2406.08810
 13. Damm, S., Laszkiewicz, M., Lederer, J. & Fischer, A. *AnomalyDINO: Boosting Patch-based Few-shot Anomaly Detection with DINOv2*. WACV 2025 (Oral). arXiv:2405.14529. https://arxiv.org/abs/2405.14529
+
+**Reference / support selection**
+
+13b. Yao, X., Chen, Z., Gao, C., Zhai, G. & Zhang, C. *ResAD: A Simple Framework for Class Generalizable Anomaly Detection*. NeurIPS 2024 (Spotlight). arXiv:2410.20047. https://arxiv.org/abs/2410.20047 — reference-selection discussion in Appendix A.2, pp. 14-15.
+13c. Zhang, H., Chen, H., Cheng, Y., Wu, S., Sun, L., Han, L. et al. *SuperAD: A Training-free Anomaly Classification and Segmentation Method for CVPR 2025 VAND 3.0 Workshop Challenge Track 1: Adapt & Detect*. arXiv:2505.19750. https://arxiv.org/abs/2505.19750 — DINOv2-CLS greedy coreset reference selection, pp. 3, 5.
+13d. He, J., Cao, M., Peng, S. & Xie, Q. *RareCLIP: Rarity-aware Online Zero-shot Industrial Anomaly Detection*. ICCV 2025, pp. 24478-24487. https://openaccess.thecvf.com/content/ICCV2025/html/He_RareCLIP_Rarity-aware_Online_Zero-shot_Industrial_Anomaly_Detection_ICCV_2025_paper.html — code: https://github.com/hjf02/RareCLIP
+13e. Shinde, T. *SubtleDC: Drift-Guided Coreset Selection for Robust Few-Shot Industrial Anomaly Detection under Fixed Post-Training Quantization*. CVPR 2026 Workshop (SVC). https://openaccess.thecvf.com/content/CVPR2026W/SVC/html/Shinde_SubtleDC_Drift-Guided_Coreset_Selection_for_Robust_Few-Shot_Industrial_Anomaly_Detection_CVPRW_2026_paper.html
+13f. Wang, Q., Guo, J., Gao, S., Wang, H., Xiong, L., Hu, J. et al. *Search is All You Need for Few-shot Anomaly Detection*. arXiv:2504.11895. https://arxiv.org/abs/2504.11895
+13g. Ali, M. A. M. E. M., Iqbal, E., Khan, S. U. & Abdulrahman, Y. *RadioCore: Few-Shot Industrial Anomaly Segmentation with Multi-Scale Radio ViT Features*. CVPR 2026 Workshop (4th Workshop on Vision Based Industrial Inspection). https://openaccess.thecvf.com/content/CVPR2026W/VISION26/papers/Ali_RadioCore_Few-Shot_Industrial_Anomaly_Segmentation_with_Multi-Scale_Radio_ViT_Features_CVPRW_2026_paper.pdf
+13h. Wang, R., Qian, Y., Yu, F., Lu, Y., Wang, D., Zhang, H. et al. *PADFormer: Pose-agnostic Anomaly Detection from Sparse View Images*. ECCV 2026 (Oral). arXiv:2608.04210. https://arxiv.org/abs/2608.04210
+13i. Li, S., Qin, Y., Li, J., Peris, C., Bauer, L., Zimmermann, R. et al. *Geometry over Density: Few-Shot Cross-Domain OOD Detection*. arXiv:2605.03410. https://arxiv.org/abs/2605.03410
+13j. Mao, R., Fulir, J., Garth, C. & Gospodnetic, P. *Sequential PatchCore: Anomaly Detection for Surface Inspection using Synthetic Impurities*. arXiv:2501.09579. https://arxiv.org/abs/2501.09579
+13k. Fucka, M., Zavrtanik, V. & Skocaj, D. *PyramidCore - Feature Pyramids for Few-Shot Logical Anomaly Detection*. 2026 IEEE 23rd Mediterranean Electrotechnical Conference (MELECON), 2026. Listed on the authors' lab page: https://vicos.si/publications/
 
 **Zero-shot / training-free**
 
