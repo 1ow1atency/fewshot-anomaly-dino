@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 import re
 import shutil
@@ -15,8 +16,10 @@ import pytest
 import yaml
 
 from fsad.data.mvtec import MVTecAD
-from fsad.data.samples import Sample
+from fsad.data.samples import NORMAL, Sample
 from fsad.data.sampling import (
+    SUPPORT_STRATEGIES,
+    AnomalyDINOSliceStrategy,
     MANIFEST_FIELDS,
     MANIFEST_SCHEMA_VERSION,
     SEEDS,
@@ -28,6 +31,7 @@ from fsad.data.sampling import (
     candidate_order,
     draw_support,
     draw_supports,
+    make_strategy,
     manifest_path,
     strategy_rng,
 )
@@ -454,3 +458,116 @@ def test_clean_draw_replaces_exploratory_manifest_but_not_the_reverse(readers, t
     _set_tree_state(monkeypatch, True)
     draw_support(readers["mvtec"], "bottle", 2, 1000, manifest_root=tmp_path, exploratory=True)
     assert path.read_bytes() == clean
+
+
+# ------------------------------------- AnomalyDINO slice (sanity checks only)
+
+#: AnomalyDINO dd35b0f src/utils.py:10 and :30-32, transcribed.
+_THEIR_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
+
+
+def _their_reference_samples(folder: Path, k: int, seed: int) -> list[str]:
+    """AnomalyDINO dd35b0f src/detection.py:76 with list_images (src/utils.py:30-32)."""
+    names = sorted(f for f in os.listdir(folder) if os.path.splitext(f)[1].lower() in _THEIR_EXTENSIONS)
+    return names[seed * k:(seed + 1) * k]
+
+
+@pytest.mark.parametrize(("which", "category", "n_train"), CASES)
+def test_slice_matches_anomalydino_on_disk(readers, fake_mvtec, fake_visa, tmp_path, which, category, n_train):
+    reader = readers[which]
+    if which == "mvtec":
+        folder = fake_mvtec.root / category / "train" / "good"
+    else:
+        # AnomalyDINO reads a prepared VisA folder; build the equivalent listing.
+        folder = tmp_path / "visa_train_good"
+        folder.mkdir()
+        for sample in reader.train_good(category):
+            (folder / Path(sample.relpath).name).touch()
+    for k in range(1, n_train + 1):
+        for run in range(n_train // k):
+            draw = draw_support(reader, category, k, run, manifest_root=tmp_path / "m",
+                                strategy=AnomalyDINOSliceStrategy(run, purpose="sanity_check"))
+            assert [Path(f).name for f in draw.manifest["support_order"]] == \
+                _their_reference_samples(folder, k, run)
+            assert all(s.is_train_good for s in draw.samples)
+            assert draw.strategy == "anomalydino_slice" and draw.seed == run
+            assert draw.manifest["seed_scheme"].startswith("AnomalyDINO slice (sanity_check only")
+
+
+def test_slice_uses_python_string_order_not_numeric_order(tmp_path):
+    """sorted() puts '10.png' before '9.png'; so must we, as AnomalyDINO does."""
+    names = ["9.png", "10.png", "1.png", "100.png"]
+    pool = [Sample(tmp_path / n, NORMAL, None, "c", "good", "train", f"c/train/good/{n}") for n in names]
+
+    class Reader:
+        name = "stub"
+
+        def train_good(self, category):
+            return list(reversed(pool))
+
+    order = [draw_support(Reader(), "c", 1, run, manifest_root=tmp_path,
+                          strategy=AnomalyDINOSliceStrategy(run, purpose="sanity_check")).support_files[0]
+             for run in range(4)]
+    assert [Path(o).name for o in order] == sorted(names) == ["1.png", "10.png", "100.png", "9.png"]
+
+
+def test_slice_is_not_the_seeded_random_draw(readers, tmp_path):
+    """Run 0 always takes the first k file names, whatever the seeded order says."""
+    reader = readers["mvtec"]
+    first = sorted(s.relpath for s in reader.train_good("bottle"))[:2]
+    sliced = draw_support(reader, "bottle", 2, 0, manifest_root=tmp_path,
+                          strategy=AnomalyDINOSliceStrategy(0, purpose="sanity_check"))
+    assert list(sliced.support_files) == first
+    assert sliced.manifest_path.name == "k2_anomalydino_slice_seed0.json"
+
+
+def test_slice_past_the_end_of_the_pool_is_refused(readers, tmp_path):
+    """bottle has 6 train/good images: run 2 at k=3 would need images 6..8."""
+    with pytest.raises(ValueError, match="needs images 6..8"):
+        draw_support(readers["mvtec"], "bottle", 3, 2, manifest_root=tmp_path,
+                     strategy=AnomalyDINOSliceStrategy(2, purpose="sanity_check"))
+    assert not (tmp_path / "mvtec_ad").exists()
+
+
+def test_slice_refuses_repeated_file_names(tmp_path):
+    pool = [Sample(tmp_path / f"{d}/000.png", NORMAL, None, "c", "good", "train", f"c/train/{d}/000.png")
+            for d in ("a", "b")]
+
+    class Reader:
+        name = "stub"
+
+        def train_good(self, category):
+            return pool
+
+    with pytest.raises(ValueError, match="repeated file names"):
+        draw_support(Reader(), "c", 1, 0, manifest_root=tmp_path,
+                     strategy=AnomalyDINOSliceStrategy(0, purpose="sanity_check"))
+
+
+@pytest.mark.parametrize("purpose", ["experiment", "baseline", "precision_check"])
+def test_slice_is_refused_for_every_purpose_but_sanity_check(purpose):
+    with pytest.raises(ValueError, match="only for purpose 'sanity_check'"):
+        AnomalyDINOSliceStrategy(0, purpose=purpose)
+    with pytest.raises(ValueError, match="only for purpose 'sanity_check'"):
+        make_strategy("anomalydino_slice", purpose=purpose, seed=0)
+
+
+def test_make_strategy():
+    assert SUPPORT_STRATEGIES == ("random", "anomalydino_slice")
+    for purpose in ("experiment", "baseline", "sanity_check", "precision_check"):
+        assert isinstance(make_strategy("random", purpose=purpose, seed=1000), RandomStrategy)
+    s = make_strategy("anomalydino_slice", purpose="sanity_check", seed=2)
+    assert isinstance(s, AnomalyDINOSliceStrategy) and s.run_index == 2
+    assert isinstance(s, SupportStrategy)
+    with pytest.raises(ValueError, match="support.strategy"):
+        make_strategy("kmeans", purpose="experiment", seed=1000)
+    with pytest.raises(ValueError, match="purpose"):
+        make_strategy("random", purpose="demo", seed=1000)
+    with pytest.raises(ValueError, match="seed"):
+        AnomalyDINOSliceStrategy(-1, purpose="sanity_check")
+
+
+def test_strategy_built_for_another_run_is_refused(readers, tmp_path):
+    with pytest.raises(ValueError, match="built for run 1"):
+        draw_support(readers["mvtec"], "bottle", 1, 0, manifest_root=tmp_path,
+                     strategy=AnomalyDINOSliceStrategy(1, purpose="sanity_check"))
