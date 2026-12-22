@@ -46,3 +46,5 @@ mlflow:
 
 output:
   sweep_root: results/sweeps
+
+requires_passed: []

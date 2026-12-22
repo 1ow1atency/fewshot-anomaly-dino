@@ -17,6 +17,7 @@ A sweep file names one base config and a grid::
     disk: {max_cache_gb: 12, clear_category_cache: true}
     mlflow: {enabled: false, tracking_dir: results/mlflow}
     output: {sweep_root: results/sweeps}
+    requires_passed: []                 # verdict files that must be a PASS for this code
 
 Every key is required: a sweep has no hidden defaults (CLAUDE.md §3). Unknown
 keys are refused, so a typo cannot silently fall back to a default.
@@ -33,6 +34,12 @@ Each run of the grid becomes a complete config, written to
 (``{name}-exploratory`` for an exploratory sweep). That
 file is what the run's results cite and hash, exactly as a hand-written config
 would be.
+
+``requires_passed`` lists verdict files written by ``scripts/compare_sanity.py``
+(``results/reports/<sweep>.json``). The runner refuses to start, even a dry
+run, unless each is a PASS under an approved criterion for the same code
+(:func:`fsad.eval.sanity.check_passed_report`). This is how stage B of the
+sanity check, which scores the held-out test sets, waits for stage A.
 """
 
 from __future__ import annotations
@@ -62,7 +69,7 @@ SWEEP_VERSION = 1
 
 _NAME = re.compile(r"^[a-z0-9_]+$")
 _TOP_KEYS = {"sweep_version", "name", "purpose", "base_config", "dataset", "categories", "k",
-             "seeds", "overrides", "variants", "disk", "mlflow", "output"}
+             "seeds", "overrides", "variants", "disk", "mlflow", "output", "requires_passed"}
 _DISK_KEYS = {"max_cache_gb", "clear_category_cache"}
 _MLFLOW_KEYS = {"enabled", "tracking_dir"}
 _OUTPUT_KEYS = {"sweep_root"}
@@ -137,6 +144,7 @@ class SweepSpec:
     mlflow_enabled: bool
     mlflow_dir: Path
     sweep_root: Path
+    requires_passed: tuple[Path, ...] = ()
 
     def directory_for(self, exploratory: bool) -> Path:
         """``{sweep_root}/{name}``, or ``{sweep_root}/{name}-exploratory`` for an
@@ -188,6 +196,9 @@ def load_sweep(path: Path | str) -> SweepSpec:
     if not isinstance(raw["mlflow"]["enabled"], bool):
         raise SweepSpecError("mlflow.enabled must be true or false")
     _keys("output", raw["output"], _OUTPUT_KEYS)
+    gates = raw["requires_passed"]
+    if not isinstance(gates, list) or not all(isinstance(g, str) and g.endswith(".json") for g in gates):
+        raise SweepSpecError(f"requires_passed must be a list of verdict .json paths, got {gates!r}")
 
     base = _resolve(raw["base_config"])
     base_cfg = yaml.safe_load(base.read_text())
@@ -204,6 +215,7 @@ def load_sweep(path: Path | str) -> SweepSpec:
         clear_category_cache=raw["disk"]["clear_category_cache"],
         mlflow_enabled=raw["mlflow"]["enabled"], mlflow_dir=_resolve(raw["mlflow"]["tracking_dir"]),
         sweep_root=_resolve(raw["output"]["sweep_root"]),
+        requires_passed=tuple(_resolve(g) for g in gates),
     )
 
 

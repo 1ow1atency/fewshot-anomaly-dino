@@ -6,7 +6,7 @@
 - :mod:`fsad.sweep.tracking`: optional MLflow mirror of the results files.
 """
 
-from fsad.sweep.runner import SweepError, SweepOutcome, run_sweep
+from fsad.sweep.runner import SweepError, SweepGateError, SweepOutcome, run_sweep
 from fsad.sweep.spec import SweepSpec, expand, load_sweep
 
-__all__ = ["SweepError", "SweepOutcome", "SweepSpec", "expand", "load_sweep", "run_sweep"]
+__all__ = ["SweepError", "SweepGateError", "SweepOutcome", "SweepSpec", "expand", "load_sweep", "run_sweep"]

@@ -4,22 +4,26 @@ Order of work, and what is written when:
 
 1. ``run_provenance`` first (ADR-012): a dirty or unknown tree stops a
    non-exploratory sweep before anything else.
-2. The sweep file is parsed and expanded; **every** run is prepared
+2. The sweep file is parsed. Each verdict in ``requires_passed`` must be a PASS for this code
+   (:func:`fsad.eval.sanity.check_passed_report`), or the sweep stops, dry run
+   included. The sanity check's stage B, which scores held-out test sets,
+   waits for stage A this way (docs/sanity_check.md).
+3. The sweep is expanded; **every** run is prepared
    (:func:`fsad.pipeline.prepare_run`), which applies the same rules as a
    single run: purpose, support strategy, masking, conventions. One invalid
    cell stops the sweep before the first run starts.
-3. Existing results are classified, read-only. A results file counts as done
+4. Existing results are classified, read-only. A results file counts as done
    only if it matches the run exactly: schema, purpose, dataset, category, k,
    seed, the hash of the run's generated config, this sweep and variant, and
    the current commit and exploratory label. Anything else stops the sweep with
    the list of offending files. Results are never overwritten, and results
    from another commit or another sweep definition are never mixed in.
-4. The feature-cache size of the pending runs is estimated
+5. The feature-cache size of the pending runs is estimated
    (:mod:`fsad.sweep.disk`) and compared with ``disk.max_cache_gb`` and with the
    free space. Either limit stops the sweep. ``dry_run`` stops here.
-5. Only now is anything written: ``sweep.json`` (the sweep's identity, checked
+6. Only now is anything written: ``sweep.json`` (the sweep's identity, checked
    on every restart), the generated configs, and ``progress.jsonl``.
-6. Runs execute category by category. Runs that share a feature key share one
+7. Runs execute category by category. Runs that share a feature key share one
    :class:`fsad.pipeline.FeatureContext`, and backbones are loaded once per
    sweep. With ``disk.clear_category_cache``, a category's cache directories
    are deleted once its last run has finished.
@@ -38,6 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from fsad.eval.sanity import GateError, check_passed_report
 from fsad.features.backbones import load_extractor
 from fsad.pipeline import (
     RESULTS_SCHEMA_VERSION,
@@ -50,7 +55,7 @@ from fsad.sweep.disk import GB, dir_bytes, disk_usage, estimate_cache
 from fsad.sweep.spec import ExpandedRun, SweepSpec, expand, load_sweep
 from fsad.utils.provenance import repo_root, run_provenance, utc_now_iso
 
-__all__ = ["DiskBudgetError", "SweepError", "SweepOutcome", "SweepResumeError", "run_sweep"]
+__all__ = ["DiskBudgetError", "SweepError", "SweepGateError", "SweepOutcome", "SweepResumeError", "run_sweep"]
 
 
 class SweepError(RuntimeError):
@@ -59,6 +64,10 @@ class SweepError(RuntimeError):
 
 class SweepResumeError(SweepError):
     """Existing output does not belong to this sweep, commit or definition."""
+
+
+class SweepGateError(SweepError):
+    """A verdict the sweep requires (``requires_passed``) is not a PASS for this code."""
 
 
 class DiskBudgetError(SweepError):
@@ -153,6 +162,12 @@ def run_sweep(
     """Run (or resume) the sweep and return what was done."""
     provenance = run_provenance(exploratory=exploratory)       # first: ADR-012
     spec = load_sweep(sweep_path)
+    for gate in spec.requires_passed:                          # before anything reads data
+        try:
+            check_passed_report(gate)
+        except GateError as exc:
+            raise SweepGateError(f"sweep {spec.name} may not run: {exc}") from exc
+        echo(f"[sweep] gate OK: {_display(gate)} is a PASS for this code")
     directory = spec.directory_for(exploratory)
     runs = expand(spec, exploratory=exploratory)
 

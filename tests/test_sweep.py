@@ -19,9 +19,9 @@ from fsad.data.mvtec import MVTEC_CATEGORIES
 from fsad.pipeline import prepare_run
 from fsad.sweep import runner as runner_mod
 from fsad.sweep.disk import GB, estimate_cache
-from fsad.sweep.runner import DiskBudgetError, SweepError, SweepResumeError, run_sweep
+from fsad.sweep.runner import DiskBudgetError, SweepError, SweepGateError, SweepResumeError, run_sweep
 from fsad.sweep.spec import SweepSpecError, expand, load_sweep
-from fsad.utils.provenance import repo_root
+from fsad.utils.provenance import code_fingerprint, repo_root
 from tests.test_features import FakeViT
 
 ROOT = repo_root()
@@ -46,7 +46,7 @@ def env(tmp_path, monkeypatch, fake_mvtec, fake_visa):
 
 def _sweep(env, name="smoke", *, base="wrn50_256.yaml", purpose="experiment", categories=("bottle", "grid"),
            k=(1, 2), seeds=(1000, 1001), variants=None, overrides=None, clear=False,
-           limit=10.0, mlflow=False, cache="features"):
+           limit=10.0, mlflow=False, cache="features", gates=()):
     small = {"features.preprocess.size": 32, "features.preprocess.patch_multiple": 16} \
         if base.startswith("wrn") else {"features.preprocess.size": 28}
     doc = {
@@ -60,6 +60,7 @@ def _sweep(env, name="smoke", *, base="wrn50_256.yaml", purpose="experiment", ca
         "disk": {"max_cache_gb": limit, "clear_category_cache": clear},
         "mlflow": {"enabled": mlflow, "tracking_dir": str(env["tmp"] / "mlflow")},
         "output": {"sweep_root": str(env["tmp"] / "sweeps")},
+        "requires_passed": [str(g) for g in gates],
     }
     return _write(env["tmp"] / f"{name}.yaml", doc)
 
@@ -99,6 +100,9 @@ def test_expansion_order_paths_and_overrides(env):
 
 @pytest.mark.parametrize(("change", "match"), [
     (lambda d: d.update(extra=1), "unknown keys"),
+    (lambda d: d.pop("requires_passed"), "missing keys"),
+    (lambda d: d.update(requires_passed="results/reports/a.json"), "requires_passed"),
+    (lambda d: d.update(requires_passed=["results/reports/a.md"]), "requires_passed"),
     (lambda d: d.pop("disk"), "missing keys"),
     (lambda d: d["disk"].pop("clear_category_cache"), "missing keys"),
     (lambda d: d["overrides"].update({"purpose": "experiment"}), "may not be overridden"),
@@ -148,6 +152,38 @@ def test_dry_run_estimates_and_writes_nothing(env):
     per_image = 4 * 4 * 1024 * 2
     assert out.estimate["per_category_gb"] == {"bottle": round((6 + 5) * per_image / GB, 3),
                                                "grid": round((5 + 4) * per_image / GB, 3)}
+
+
+def _verdict(path: Path, **over) -> Path:
+    v = {"report_version": 1, "stage": "stage_a", "sweep": "a", "outcome": "PASS", "exploratory": False,
+         "criterion_status": "Approved", "criterion_sha256": "0" * 64, "results_commits": ["c" * 40],
+         "code_fingerprint": code_fingerprint("HEAD"), "n_results": 1, "n_expected": 1, "failures": []}
+    v.update(over)
+    path.write_text(json.dumps(v))
+    return path
+
+
+def test_a_required_verdict_gates_even_a_dry_run(env, monkeypatch):
+    """Stage B of the sanity check waits for stage A: nothing is read or written
+    until the verdict is a PASS for this code, exploratory or not."""
+    missing = env["tmp"] / "reports" / "a.json"
+    with pytest.raises(SweepGateError, match="does not exist"):
+        run_sweep(_sweep(env, gates=[missing]), exploratory=True, dry_run=True)
+    with monkeypatch.context() as m:          # a clean tree, whatever state this checkout is in
+        m.setattr(runner_mod, "run_provenance",
+                  lambda exploratory: {"git_commit": "c" * 40, "git_dirty": False, "exploratory": False})
+        with pytest.raises(SweepGateError, match="does not exist"):
+            run_sweep(_sweep(env, gates=[missing]), exploratory=False, dry_run=True)
+    failed = _verdict(env["tmp"] / "failed.json", outcome="FAIL")
+    with pytest.raises(SweepGateError, match="not PASS"):
+        run_sweep(_sweep(env, gates=[failed]), exploratory=True, dry_run=True)
+    other_code = _verdict(env["tmp"] / "other.json", code_fingerprint={"src": "0" * 40})
+    with pytest.raises(SweepGateError, match="code differs"):
+        run_sweep(_sweep(env, gates=[other_code]), exploratory=True)
+    assert not (env["tmp"] / "sweeps").exists() and not (env["tmp"] / "features").exists()
+    passed = _verdict(env["tmp"] / "passed.json")
+    out = run_sweep(_sweep(env, gates=[passed]), exploratory=True, dry_run=True)
+    assert out.dry_run and out.n_runs == 8
 
 
 def test_estimate_counts_rotated_views(env, monkeypatch):
@@ -320,6 +356,7 @@ def test_cli_runs_and_resumes(env):
 # ------------------------------------------------------------ shipped sweeps
 
 SHIPPED = {"sanity_anomalydino_448.yaml": ("sanity_check", 15 * 5 * 3),
+           "sanity_anomalydino_672_dev.yaml": ("sanity_check", 8 * 5 * 3),
            "precision_check.yaml": ("precision_check", None)}
 
 
@@ -349,6 +386,27 @@ def test_sanity_sweep_is_the_published_grid():
     cfg = expand(spec)[0].cfg
     assert cfg["support"]["strategy"] == "anomalydino_slice"
     assert cfg["features"]["preprocess"]["size"] == 448
+
+
+def test_stage_a_sweep_is_dev_only_at_672():
+    from fsad.data.splits import load_mvtec_split
+
+    spec = load_sweep(ROOT / "sweeps" / "sanity_anomalydino_672_dev.yaml")
+    assert spec.base_config == ROOT / "configs" / "fewshot" / "anomalydino_default_672.yaml"
+    dev = set(load_mvtec_split().dev)
+    assert spec.categories == tuple(c for c in MVTEC_CATEGORIES if c in dev) and len(dev) == 8
+    assert spec.k == (1, 2, 4, 8, 16) and spec.seeds == (0, 1, 2) and spec.clear_category_cache
+    assert spec.overrides == {} and spec.requires_passed == ()
+    cfg = expand(spec)[0].cfg
+    assert cfg["support"]["strategy"] == "anomalydino_slice"
+    assert cfg["features"]["preprocess"]["size"] == 672
+
+
+def test_only_stage_b_is_gated():
+    gated = {p.name: load_sweep(p).requires_passed for p in (ROOT / "sweeps").glob("*.yaml")}
+    assert gated == {"sanity_anomalydino_448.yaml":
+                     (ROOT / "results" / "reports" / "sanity_anomalydino_672_dev.json",),
+                     "sanity_anomalydino_672_dev.yaml": (), "precision_check.yaml": ()}
 
 
 def test_precision_sweep_differs_only_in_dtype():
