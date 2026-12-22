@@ -1,11 +1,13 @@
 # Research plan — support-set choice and configuration in few-shot AD
 
-> **DRAFT — PENDING SUPERVISOR APPROVAL.**
-> Nothing in this document is agreed. No pipeline code has been written, and no
+> **Status: approved by project author (Ali Ekram), 2026-12-22.**
+> This is a self-directed project; the author is the decision-maker. Approval
+> covers the design, not the outcome: no pipeline code has been written and no
 > experiment has been run. Every number below is an *estimate* or a *target*,
 > never a result. Results, when they exist, live in `results/` with a config, a
 > seed and a commit hash, per rule 1 of [CLAUDE.md](../CLAUDE.md).
 
+**Target completion: 2027-03-30** (placeholder, may change).
 Author: Ali Ekram. Drafted 2026-12-22.
 Companion to [literature_review.md](literature_review.md); the novelty claims
 here must stay consistent with it.
@@ -566,9 +568,13 @@ budget, the stretch is dropped rather than run underpowered.
 
 **Leakage risk, flagged now.** Leave-one-category-out training on MVTec AD reads
 test labels from the *other* categories. That is acceptable for a development-set
-result but means an adapter result on MVTec is doubly development-only. The
-honest evaluation of an adapter is on **VisA**, frozen — and spending the frozen
-VisA budget on a stretch goal is a decision for the supervisor, not for me.
+result but means an adapter result on MVTec DEV is doubly development-only.
+
+**Where an adapter is evaluated — settled.** Per
+[ADR-003](decisions.md#adr-003--the-single-frozen-visa-evaluation-is-spent-on-rq3),
+the frozen VisA evaluation is spent on RQ3, not on the adapter. An adapter is
+therefore evaluated on the **MVTec HELD-OUT half**, and any VisA figure for it is
+labelled **post-hoc** and reported separately.
 
 ---
 
@@ -625,20 +631,25 @@ Consistent with [literature_review.md §2.1](literature_review.md#21-reference-s
 
 ---
 
-## 9. Open questions for the supervisor
+## 9. Decisions and remaining open items
 
-1. Is a measurement study acceptable as the main contribution, or is a novel
-   method required? This is the decision that most changes the plan.
-2. Is spending the single frozen VisA evaluation on RQ3 the right call, versus
-   saving it for an adapter (§7)?
-3. Should MVTec LOCO and MVTec AD 2 stay stretch-only? Current plan: yes — LOCO
-   needs sPRO and brings ObjectCore and PyramidCore as direct competitors.
-3b. Is the pre-registered MVTec category split
-   ([§2.3](#23-within-mvtec-held-out-check)) acceptable, given that it places
-   *capsule*, *screw* and *transistor* in the DEV half and so likely skews DEV
-   harder? The alternative — rebalancing by difficulty — requires looking at
-   results first, which defeats the purpose.
-4. Is δ = 0.5 image-AUROC points the right practical threshold
-   ([§4.2](#42-paired-comparisons-between-strategies))?
-5. Is N = 30 draws defensible to a reviewer, or should stage 1 target 50 at the
-   cost of stages 2–4?
+The questions this section previously posed are now **recorded decisions**: the
+project is self-directed and the author decides. They
+live in [decisions.md](decisions.md) with their reasoning, and are summarised
+here:
+
+| Question | Decision | Recorded as |
+|---|---|---|
+| Measurement study or novel method? | **Rigorous empirical study + a label-free support-selection module as the proposed modification.** Learned adapter is stretch-only | ADR-002 |
+| What does the single frozen VisA evaluation buy? | **RQ3, configuration transfer.** An adapter, if built, is evaluated on the MVTec held-out half; any VisA number for it is labelled post-hoc | ADR-003 |
+| Is the DEV/HELD-OUT difficulty skew acceptable? | **Accepted as pre-registered**, reported per category, listed as a limitation | ADR-004 |
+| MVTec LOCO and MVTec AD 2 scope | **Stretch-only** | ADR-005 (proposed) |
+| Practical threshold δ | **0.5 image-AUROC points**, fixed before any run | ADR-006 (proposed) |
+| Number of support draws | **N = 30 in stage 1**, not 50 | ADR-007 (proposed) |
+| RQ4 contaminant source | **Synthetic corruption of `train/good`**, with cross-category as a sanity check | ADR-008 (proposed) |
+| Whether to run the H3b post-hoc VisA sweep | **Deferred; not run by default** | ADR-009 (proposed) |
+
+Entries marked *(proposed)* were drafted by Claude under the CLAUDE.md
+principles — no test leakage, honesty over impressiveness, feasibility on
+Kaggle — and are awaiting the author's review. They are recorded so the
+reasoning is auditable either way, not because they are settled.

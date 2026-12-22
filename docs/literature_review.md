@@ -563,7 +563,8 @@ specific comparison becomes load-bearing, fetch the paper and cite its table.
 ## Research gap
 
 Four candidates. I am not choosing; §Recommendation says which I would take and
-why, for discussion with your supervisor.
+why. **These were subsequently decided by the project author** — see
+[decisions.md](decisions.md) and [research_plan.md](research_plan.md).
 
 A note on framing that applies to all four: after AnomalyDINO, SubspaceAD and
 FoundAD, "frozen self-supervised features are strong few-shot anomaly detectors"
@@ -822,19 +823,21 @@ one in the previous draft.
 sub-area that now has at least six papers touching it, and the headline result
 may be "support choice matters about as much as everyone already said, and
 selection helps a little". That is honest and publishable as a workshop-level
-protocol study, but it is not a strong method claim. If your supervisor wants a
-method, **B** (configuration-transfer audit) remains the better fit, and it has
-not been pre-empted in the way A has. I would still avoid **D**, given
-ObjectCore and now also PyramidCore from the same group.
+protocol study, but it is not a strong method claim. If a method were required,
+**B** (configuration-transfer audit) would be the better fit, and it has not been
+pre-empted in the way A has. **D** is best avoided, given ObjectCore and now also
+PyramidCore from the same group.
 
-**A genuine alternative worth raising with your supervisor:** fold RQ1 and RQ3
+**A genuine alternative — and the one that was adopted:** fold RQ1 and RQ3
 into candidate B. "Which support images, which resolution, which layer — chosen
 on MVTec, evaluated frozen on VisA" is one coherent study of *how much of
 published few-shot performance is selection and configuration rather than
 method*. That framing is larger than A, not yet taken, and still one pipeline.
 
-**Not my decision.** Please take this to your supervisor; I have deliberately not
-written any of it into the project configs.
+**Outcome.** The author adopted the merged RQ1 + RQ3 framing. The resulting plan
+is [research_plan.md](research_plan.md); the decisions and their reasoning are in
+[decisions.md](decisions.md). Nothing here has been written into the project
+configs — `configs/` still holds only its README.
 
 ---
 

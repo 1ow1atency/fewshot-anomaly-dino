@@ -1,13 +1,226 @@
 # Decision log
 
 Short records of choices that shaped the project, kept so the report and any
-reviewer can see *why* something is the way it is. Newest first.
+reader can see *why* something is the way it is. Newest first.
 
 Each entry states the decision, what forced it, and what it commits us to.
 
+This is a self-directed project with no supervisor: **Ali Ekram is the
+decision-maker.** Entries are marked either **Decided** (the author has chosen)
+or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
+principles — no test leakage, honesty over impressiveness, feasibility on a
+single 16 GB GPU — and awaiting the author's review). A Proposed entry is
+recorded so the reasoning is auditable; it is not settled, and nothing should be
+built on it without a decision.
+
+| ID | Subject | Status |
+|---|---|---|
+| ADR-001 | Nearest-neighbour search in PyTorch, not faiss | Decided |
+| ADR-002 | Main contribution: empirical study + support-selection module | **Decided** |
+| ADR-003 | The single frozen VisA evaluation is spent on RQ3 | **Decided** |
+| ADR-004 | DEV/HELD-OUT difficulty skew accepted as pre-registered | **Decided** |
+| ADR-005 | MVTec LOCO and MVTec AD 2 are stretch-only | *Proposed* |
+| ADR-006 | Practical threshold δ = 0.5 image-AUROC points | *Proposed* |
+| ADR-007 | N = 30 support draws in stage 1, not 50 | *Proposed* |
+| ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | *Proposed* |
+| ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | *Proposed* |
+
 ---
 
-## 2026-12-21 — Nearest-neighbour search in PyTorch, not faiss
+## ADR-009 — Defer the H3b post-hoc VisA configuration sweep
+
+**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+
+**Decision.** Do **not** run the H3b sweep (tuning configurations *on* VisA to
+measure what frozen transfer cost us) as part of the main study. Report H3a, the
+frozen transfer result, and leave H3b unrun unless a specific finding demands it.
+
+**Why.** H3b is self-defeating: measuring "the best VisA configuration" requires
+sweeping configurations on VisA, which spends the one clean cross-dataset number
+the project has. The plan already labels it post-hoc and disclosed, but the
+honest move is stronger — don't run it by default. The question it answers
+("how much did freezing cost?") is interesting but secondary, and the project's
+credibility rests more on having one genuinely untouched test set than on
+quantifying the gap. Honesty over impressiveness.
+
+**Commits us to.** If H3b is ever run, it appears in a separate section labelled
+*post-hoc, after the frozen evaluation*, with the date and commit of the frozen
+run quoted alongside, so a reader can verify the ordering.
+
+---
+
+## ADR-008 — RQ4 contaminants come from synthetic corruption of train/good
+
+**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+
+**Decision.** If optional RQ4 runs, contaminated support images are produced by
+**synthetic corruption of `train/good` images** (cut-paste from *other*
+`train/good` images, local blur, scratch synthesis), with **cross-category
+`train/good` images** as a secondary sanity check.
+
+**Why.** Of the three leakage-free sources in the plan, option 3 (a held-out
+anomalous training split) is simply unavailable: MVTec AD's train split is
+normal-only. That leaves synthetic corruption and cross-category insertion.
+Synthetic corruption is the better primary because it produces a *subtle,
+defect-like* contaminant, which is the realistic failure mode — an operator
+including a slightly-off part. Cross-category insertion is a gross error and
+makes a good upper-bound sanity check, but on its own it would overstate
+robustness. Drawing from the test anomalous split is excluded outright: it reads
+test data to build the model, breaching rule 2 of CLAUDE.md.
+
+**Commits us to.** Stating in the report that synthetic defects are not real
+defects, and that the degradation curve is therefore indicative rather than
+calibrated. The corruption function and its seed are recorded per results file.
+
+---
+
+## ADR-007 — N = 30 support draws in stage 1, not 50
+
+**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+
+**Decision.** Stage 1 uses **N = 30** draws per (category, k, strategy); stages
+2–4 use 10. Do not raise stage 1 to 50 at the cost of the configuration sweeps.
+
+**Why.** 30 draws already give a usable quartile estimate, and the headline
+quantity in RQ1 is an interval and a variance component, not a precise mean —
+going to 50 would narrow the confidence interval by roughly √(30/50) ≈ 0.77,
+a modest gain. Against that, 50 draws in stage 1 would consume the budget that
+stages 2–4 need to answer whether the *configuration* factors matter at all,
+which is half the central question. Breadth across factors is worth more here
+than precision within one cell. **Reconsider if** stage 1 comes back with
+confidence intervals that straddle δ = 0.5 — in that case the extra draws buy a
+decision rather than just a tighter number, and stage 1 should be extended
+before the configuration sweeps are trusted.
+
+**Commits us to.** Fixing N before running, reporting it, and not quietly adding
+draws after seeing results — which would be optional stopping.
+
+---
+
+## ADR-006 — Practical threshold δ = 0.5 image-AUROC points
+
+**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+
+**Decision.** A selection strategy counts as better than random only if a
+bootstrap 95% CI excludes zero **and** the point estimate exceeds **δ = 0.5
+image-AUROC points**. Fixed before any run.
+
+**Why.** δ has to sit somewhere defensible between "detectable" and "worth
+recommending". Two anchors come from AnomalyDINO's own Table 2: the 448-vs-672
+resolution gap at 4 shots is **0.1** points, and the WinCLIP+ → AnomalyDINO-S gap
+at 1 shot is **3.5**. A threshold of 0.5 means we will not recommend a strategy
+on the strength of something smaller than the weakest published distinction,
+while still being well under a headline-sized effect. Fixing it now is the point:
+a threshold chosen after seeing results is not a threshold.
+
+**Commits us to.** Reporting effects below δ as *not supported*, even where they
+are statistically significant — and in particular accepting that H2b is expected
+to fail this test.
+
+---
+
+## ADR-005 — MVTec LOCO and MVTec AD 2 are stretch-only
+
+**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+
+**Decision.** The study uses **MVTec AD** (development, split into DEV and
+HELD-OUT halves) and **VisA** (frozen transfer). MVTec LOCO AD and MVTec AD 2
+are stretch goals, outside the critical path.
+
+**Why.** Three reasons, in order of weight:
+
+1. **Different metric.** LOCO's native metric is **sPRO**, not AUPRO or AUROC.
+   Adding it means implementing and validating another metric, and papers that
+   substitute AUPRO are not comparable — a trap the literature review already
+   flags.
+2. **Direct competitors.** Few-shot logical AD now has **ObjectCore** (WACV
+   2026) and **PyramidCore** (MELECON 2026), both from the same group. Entering
+   that sub-area as a side-quest invites an unfavourable comparison on a
+   question this project is not built to answer.
+3. **Feasibility.** Each extra dataset is another extraction pass, another
+   category structure, and another set of conventions, against a 14-week
+   calendar on Kaggle.
+
+**Commits us to.** Not claiming anything about logical anomalies. If LOCO is run
+in buffer time, it is reported as an exploratory appendix with sPRO, never folded
+into the headline.
+
+---
+
+## ADR-004 — DEV/HELD-OUT difficulty skew accepted as pre-registered
+
+**Status: Decided by Ali Ekram, 2026-12-22.**
+
+**Decision.** The pre-registered MVTec category split
+([research_plan.md §2.3](research_plan.md#23-within-mvtec-held-out-check)) stands
+as derived. The resulting difficulty imbalance is accepted, reported per
+category, and listed as a limitation.
+
+**Why.** The split rule — alphabetical alternation within textures and within
+objects — is a deterministic function of category names, so it cannot have been
+chosen to flatter a result. It happens to put *capsule* (AnomalyDINO's own worked
+failure case), *screw* and *transistor* in DEV, probably making DEV the harder
+half. Rebalancing by difficulty would require consulting results to judge
+difficulty, which is exactly the peeking that pre-registration exists to prevent.
+Keeping a known, stated imbalance is more honest than a split tuned on
+information we should not have used.
+
+**Commits us to.** Reporting the DEV/HELD-OUT comparison **per category** as well
+as in aggregate, so a reader can see where any difference comes from, and naming
+the skew in the limitations section rather than only in this log.
+
+---
+
+## ADR-003 — The single frozen VisA evaluation is spent on RQ3
+
+**Status: Decided by Ali Ekram, 2026-12-22.**
+
+**Decision.** The one frozen, read-once VisA evaluation is spent on **RQ3,
+configuration and strategy transfer**. If the learned adapter (stretch goal) is
+ever built, it is evaluated on the **MVTec HELD-OUT half**. Any VisA number for
+the adapter is labelled **post-hoc** and reported separately.
+
+**Why.** VisA's value is that it is untouched, and that value is spent the first
+time it is read. RQ3 is the question the project is built around, so it gets the
+clean number. The adapter is a stretch goal that may not exist; reserving the
+frozen evaluation for work that might not happen would risk wasting it entirely.
+The MVTec held-out half is a genuine within-dataset held-out estimate and is the
+right venue for a stretch result. See also [ADR-009](#adr-009--defer-the-h3b-post-hoc-visa-configuration-sweep).
+
+**Commits us to.** Never presenting an adapter's VisA number as a held-out
+result, and stating in the report exactly when VisA was read and at which commit.
+
+---
+
+## ADR-002 — Main contribution: empirical study plus a support-selection module
+
+**Status: Decided by Ali Ekram, 2026-12-22.**
+
+**Decision.** The project's main contribution is a **rigorous empirical study**
+of support-set sensitivity and configuration transfer, together with a
+**label-free support-selection module** as the proposed modification. The learned
+few-shot adapter is a **stretch goal only**, outside the critical path.
+
+**Why.** The literature review established that the observation, the idea and the
+mechanism of diversity-based selection are all already published (AnomalyDINO's
+own Appendix B.2; ResAD Appendix A.2; SuperAD; RareCLIP; SubtleDC). What is
+genuinely missing is the like-for-like measurement. Framing the study as the
+contribution, and the module as the engineering artefact that makes it possible,
+matches what the work can actually support. Claiming a novel method would not
+survive contact with that related work.
+
+**Commits us to.** Describing the selection module throughout as a
+**reimplementation and controlled comparison** of published strategies, never as
+a new one; and writing up a negative or small result as the finding rather than
+burying it. The novelty table in
+[research_plan.md §8](research_plan.md#8-what-is-novel-and-what-is-not) is the
+binding statement.
+
+---
+
+## ADR-001 — Nearest-neighbour search in PyTorch, not faiss
+
+**Status: Decided, 2026-12-21.**
 
 **Decision.** `faiss-cpu` is removed from `requirements.txt` and from the local
 `.venv`. Nearest-neighbour search over the few-shot memory bank will be

@@ -1,11 +1,16 @@
 # Research plan — one-page summary
 
-> **DRAFT — pending supervisor approval.** No experiments have been run. Every
-> figure below is a plan or an estimate, never a result.
+*Written for readers and recruiters: a non-specialist-friendly overview of what
+this project is, what is new about it, and how it is being run.*
 
-**Student:** Ali Ekram · **Drafted:** 2026-12-22 · **Full plan:**
-[research_plan.md](research_plan.md) · **Literature review:**
-[literature_review.md](literature_review.md)
+> **Status: approved by project author (Ali Ekram), 2026-12-22.** Self-directed
+> project. No experiments have been run yet — every figure below is a plan or an
+> estimate, never a result.
+
+**Author:** Ali Ekram · **Target completion:** 2027-03-30 (placeholder, may
+change) · **Full plan:** [research_plan.md](research_plan.md) ·
+**Literature review:** [literature_review.md](literature_review.md) ·
+**Decisions:** [decisions.md](decisions.md)
 
 ---
 
@@ -94,26 +99,26 @@ hand.
 
 ## Timeline
 
-**Deadline: `<TO BE CONFIRMED>`** — Ali, please tell me the date and I will
-convert the relative weeks below into absolute ones. The plan is 14 weeks of
-work counted backwards from the deadline, with the last two left as buffer.
+**Target completion: 2027-03-30** (placeholder, may change). That is exactly 14
+weeks from the 2026-12-22 start, so the plan fits without compression. The last
+two weeks are buffer.
 
-| Week | Weeks to deadline | Work | Output |
+| Week | Dates (2026–27) | Work | Output |
 |---|---|---|---|
-| 1 | D−13 | Environment, dataset ingest, feature extraction and caching | Cached features, measured timings |
-| 2 | D−12 | Patch-kNN baseline; exact-kNN verified against sklearn; CPU smoke test | **D1 baseline** |
-| 3 | D−11 | Selection module (random first); **Stage 1 pilot** — 3 categories, 10 draws | **First real numbers** |
-| 4 | D−10 | **Stage 1 full** — 8 DEV categories, 3 strategies, 30 draws | **RQ1 + RQ2 core result banked** |
-| 5 | D−9 | Stage 1 analysis: distributions, variance decomposition, bootstrap CIs | Headline sensitivity figure |
-| 6 | D−8 | Stage 2: backbones (ViT-B/14, WideResNet-50) | RQ1c, ViT vs CNN |
-| 7 | D−7 | Stages 3–4: resolution and masking | Configuration factors settled |
-| 8 | D−6 | **Stage 4b**: held-out 7 MVTec categories, scored once | **Within-MVTec held-out result** |
-| 9 | D−5 | Freeze configuration, commit and hash; **Stage 5**: VisA, scored once | **RQ3 frozen transfer result** |
-| 10 | D−4 | Heatmaps, FastAPI, Streamlit, Docker | Demo deliverables |
-| 11 | D−3 | README; report draft; all figures regenerated from `results/` | Full draft |
-| 12 | D−2 | Report finalised; reproducibility pass from a clean clone | Submission candidate |
-| 13 | D−1 | **Buffer** | — |
-| 14 | D−0 | **Buffer / submission** | — |
+| 1 | Dec 22 – Dec 28 | Environment, dataset ingest, feature extraction and caching | Cached features, measured timings |
+| 2 | Dec 29 – Jan 4 | Patch-kNN baseline; exact-kNN verified against scikit-learn; CPU smoke test | Baseline (D1) |
+| 3 | Jan 5 – Jan 11 | Selection module (random first); **Stage 1 pilot** — 3 categories, 10 draws | **First real numbers** |
+| 4 | Jan 12 – Jan 18 | **Stage 1 full** — 8 development categories, 3 strategies, 30 draws | **Core sensitivity + selection result banked** |
+| 5 | Jan 19 – Jan 25 | Stage 1 analysis: distributions, variance decomposition, bootstrap intervals | Headline sensitivity figure |
+| 6 | Jan 26 – Feb 1 | Stage 2: backbones (ViT-B/14, WideResNet-50) | Vision-transformer vs CNN comparison |
+| 7 | Feb 2 – Feb 8 | Stages 3–4: input resolution and masking | Configuration factors settled |
+| 8 | Feb 9 – Feb 15 | **Stage 4b**: the 7 held-out MVTec categories, scored once | **Within-dataset held-out result** |
+| 9 | Feb 16 – Feb 22 | Freeze configuration, commit and hash; **Stage 5**: VisA, scored once | **Cross-dataset transfer result** |
+| 10 | Feb 23 – Mar 1 | Heatmaps, FastAPI service, Streamlit demo, Docker | Demo deliverables |
+| 11 | Mar 2 – Mar 8 | README; report draft; all figures regenerated from `results/` | Full draft |
+| 12 | Mar 9 – Mar 15 | Report finalised; reproducibility pass from a clean clone | Submission candidate |
+| 13 | Mar 16 – Mar 22 | **Buffer** | — |
+| 14 | Mar 23 – Mar 29 | **Buffer** | — |
 
 **Stage 1 is deliberately week 4**, so a usable, self-contained result exists
 nine weeks before the deadline. If everything after it fails, RQ1 alone is a
@@ -124,20 +129,38 @@ contaminated support sets (RQ4), a lightweight learned adapter, and MVTec LOCO /
 MVTec AD 2. None is required for the main contribution, and each would be dropped
 rather than run underpowered.
 
-## Five questions for you
+## Decisions on record
 
-1. **Is a measurement study acceptable as the main contribution, or is a novel
-   method required?** This is the decision that most changes the plan.
-2. Is spending the single frozen VisA evaluation on the transfer question the
-   right call, versus saving it for the learned-adapter stretch goal?
-3. Should MVTec LOCO and MVTec AD 2 stay stretch-only? My view: yes — LOCO needs
-   a different metric (sPRO) and brings two 2026 papers as direct competitors.
-4. Is 0.5 AUROC points the right "practically meaningful" threshold?
-5. Is 30 support draws defensible to a reviewer, or should the core stage target
-   50 at the cost of the configuration sweeps?
+This is a self-directed project, so the design questions are settled and logged
+in [decisions.md](decisions.md) rather than left open:
 
-**A sixth, if you have time:** the pre-registered category split puts *capsule*,
-*screw* and *transistor* — all known to be difficult — in the development half,
-so that half is probably harder than the held-out half. Rebalancing would mean
-looking at results first, which defeats the pre-registration, so the plan accepts
-the imbalance and states it. Happy to revisit if you disagree.
+- **The contribution is the study, not a new method** — a rigorous empirical
+  measurement, plus a label-free support-selection module as the engineering
+  artefact that makes it possible. A learned adapter is a stretch goal only.
+- **The one frozen VisA evaluation is spent on the transfer question.** If an
+  adapter is ever built, it is judged on the held-out MVTec categories; any VisA
+  figure for it is labelled post-hoc.
+- **The development/held-out category split stands as pre-registered**, including
+  the fact that it probably makes the development half the harder one.
+  Rebalancing would require looking at results first, which is the exact thing
+  pre-registration prevents, so the imbalance is reported per category and
+  recorded as a limitation.
+- **Scope is MVTec AD and VisA.** MVTec LOCO and MVTec AD 2 are stretch-only:
+  LOCO needs a different metric (sPRO) and has two 2026 papers as direct
+  competitors in a question this project is not built to answer.
+- **Thresholds and sample sizes are fixed before running** — 0.5 AUROC points as
+  the "worth recommending" bar, 30 support draws in the core stage — so neither
+  can be moved later to make a result look better.
+
+Five of these were drafted as proposals under the project's own rules and are
+flagged in the log as awaiting a final review pass.
+
+## What would make this project fail honestly
+
+Worth stating, because a plan that cannot fail is not a plan. The most likely
+disappointing outcome is that support-set choice turns out to matter roughly as
+much as the literature already says, and that smarter selection mainly tightens
+variance rather than raising the average. That result is *expected* and has been
+written down in advance so it cannot be quietly reframed as a success. It would
+still answer the central question — and the finding that the field's three-run
+protocol is thinner than the margins it reports would stand on its own.
