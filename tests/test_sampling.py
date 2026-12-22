@@ -32,7 +32,8 @@ from fsad.data.sampling import (
     strategy_rng,
 )
 from fsad.data.visa import VisA
-from fsad.utils.provenance import repo_root
+from fsad.eval.aggregate import UnreportableProvenanceError, check_provenance
+from fsad.utils.provenance import DirtyTreeError, repo_root
 from tests.conftest import MVTEC_LAYOUT, VISA_LAYOUT
 
 PLAN_MANIFEST_FIELDS = {
@@ -41,6 +42,19 @@ PLAN_MANIFEST_FIELDS = {
     "support_sha256", "backbone", "resolution", "masking", "config_path",
     "config_sha256", "git_commit", "created_utc",
 }
+
+
+@pytest.fixture(autouse=True)
+def clean_tree(monkeypatch):
+    """Simulate a clean checkout, as on Kaggle where the repo is cloned at a
+    commit. The developer's tree is usually dirty while tests run, and ADR-012
+    makes a dirty tree refuse non-exploratory draws. Tests that need another
+    state override this."""
+    monkeypatch.setattr("fsad.utils.provenance.git_is_dirty", lambda cwd=None: False)
+
+
+def _set_tree_state(monkeypatch, state):
+    monkeypatch.setattr("fsad.utils.provenance.git_is_dirty", lambda cwd=None: state)
 
 
 @pytest.fixture
@@ -281,7 +295,7 @@ def test_manifest_contents(readers, tmp_path):
     assert on_disk["masking"] is False
     assert on_disk["config_sha256"] == hashlib.sha256(cfg.read_bytes()).hexdigest()
     assert re.fullmatch(r"[0-9a-f]{40}", on_disk["git_commit"])
-    assert isinstance(on_disk["git_dirty"], bool)
+    assert on_disk["git_dirty"] is False and on_disk["exploratory"] is False
     assert on_disk["numpy_version"] == np.__version__
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00", on_disk["created_utc"])
 
@@ -393,3 +407,50 @@ def test_manifests_are_tracked_and_other_results_ignored():
     assert not ignored("results/README.md")
     assert ignored("results/metrics.json")
     assert ignored("results/features/bottle.npy")
+
+
+# ------------------------------------------- dirty trees (ADR-012)
+
+@pytest.mark.parametrize("state", [True, None], ids=["dirty", "unknown"])
+def test_dirty_or_unknown_tree_refuses_a_non_exploratory_draw(readers, tmp_path, monkeypatch, state):
+    _set_tree_state(monkeypatch, state)
+    with pytest.raises(DirtyTreeError, match="exploratory=True"):
+        draw_support(readers["mvtec"], "bottle", 1, 1000, manifest_root=tmp_path)
+    assert not tmp_path.joinpath("mvtec_ad").exists()
+
+
+def test_exploratory_draw_is_labelled_and_refused_by_reporting(readers, tmp_path, monkeypatch):
+    _set_tree_state(monkeypatch, True)
+    draws = draw_supports(readers["mvtec"], "bottle", 1, manifest_root=tmp_path,
+                          seeds=SEEDS[:3], exploratory=True)
+    on_disk = [json.loads(d.manifest_path.read_text()) for d in draws]
+    assert all(m["exploratory"] is True and m["git_dirty"] is True for m in on_disk)
+
+    with pytest.raises(UnreportableProvenanceError):
+        check_provenance(on_disk)
+    block = check_provenance(on_disk, exploratory=True)
+    assert block["exploratory"] is True and block["n_exploratory_inputs"] == 3
+
+
+def test_redraw_leaves_an_existing_manifest_byte_identical(readers, tmp_path):
+    first = draw_support(readers["mvtec"], "bottle", 2, 1000, manifest_root=tmp_path)
+    before = first.manifest_path.read_bytes()
+    second = draw_support(readers["mvtec"], "bottle", 2, 1000, manifest_root=tmp_path)
+    assert second.manifest_path.read_bytes() == before
+    assert second.manifest == json.loads(before)
+
+
+def test_clean_draw_replaces_exploratory_manifest_but_not_the_reverse(readers, tmp_path, monkeypatch):
+    _set_tree_state(monkeypatch, True)
+    path = draw_support(readers["mvtec"], "bottle", 2, 1000, manifest_root=tmp_path,
+                        exploratory=True).manifest_path
+    assert json.loads(path.read_text())["exploratory"] is True
+
+    _set_tree_state(monkeypatch, False)
+    draw_support(readers["mvtec"], "bottle", 2, 1000, manifest_root=tmp_path)
+    clean = path.read_bytes()
+    assert json.loads(clean)["exploratory"] is False
+
+    _set_tree_state(monkeypatch, True)
+    draw_support(readers["mvtec"], "bottle", 2, 1000, manifest_root=tmp_path, exploratory=True)
+    assert path.read_bytes() == clean

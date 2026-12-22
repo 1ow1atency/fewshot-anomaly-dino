@@ -56,8 +56,7 @@ import numpy as np
 
 from fsad.data.samples import Sample
 from fsad.utils.provenance import (
-    git_commit,
-    git_is_dirty,
+    run_provenance,
     sha256_file,
     sha256_text,
     stable_int,
@@ -93,8 +92,8 @@ MANIFEST_FIELDS: frozenset[str] = frozenset({
     "schema_version", "dataset", "category", "k", "strategy", "seed",
     "support_files", "support_order", "support_sha256", "pool_size",
     "pool_sha256", "backbone", "resolution", "masking", "config_path",
-    "config_sha256", "git_commit", "git_dirty", "numpy_version", "seed_scheme",
-    "created_utc",
+    "config_sha256", "git_commit", "git_dirty", "exploratory", "numpy_version",
+    "seed_scheme", "created_utc",
 })
 
 #: Backstop against anything bulky (an encoded image, a feature vector) being
@@ -276,8 +275,17 @@ def _validate_manifest(manifest: Mapping[str, Any]) -> None:
             )
 
 
-def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
-    """Write atomically; refuse to replace a manifest that records another support."""
+def _write_manifest(path: Path, manifest: dict[str, Any]) -> dict[str, Any]:
+    """Write atomically and return the manifest that is on disk afterwards.
+
+    - A manifest recording a different support or pool is never replaced:
+      :class:`ManifestConflictError`.
+    - A manifest recording the same draw is left byte-identical, because it may
+      be committed (ADR-012) and committed manifests are never rewritten. The
+      existing one is returned. The one exception: a clean draw replaces an
+      *exploratory* manifest, never the reverse, so a debug draw can never
+      displace the record behind a reported result.
+    """
     if path.exists():
         try:
             existing = json.loads(path.read_text())
@@ -292,6 +300,8 @@ def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
                     "support; this indicates non-determinism or a changed training "
                     "pool. Investigate before deleting the old manifest."
                 )
+        if not (existing.get("exploratory") is True and manifest["exploratory"] is False):
+            return existing
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".", suffix=".tmp")
@@ -304,6 +314,7 @@ def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
             f"could not write support manifest {path}; a draw without a manifest "
             "is not usable (research plan 2.6)"
         ) from exc
+    return manifest
 
 
 def draw_support(
@@ -316,6 +327,7 @@ def draw_support(
     strategy: SupportStrategy | None = None,
     features: Mapping[str, np.ndarray] | None = None,
     context: RunContext | None = None,
+    exploratory: bool = False,
 ) -> SupportDraw:
     """Draw one support set and write its manifest.
 
@@ -331,12 +343,18 @@ def draw_support(
             feature vector. Keyed by path rather than position, so features can
             never be misaligned with candidates.
         context: Run-level provenance for the manifest.
+        exploratory: Declare this a debug/exploratory draw. Required when the
+            working tree is not provably clean; the manifest is then labelled
+            ``exploratory: true`` and can never back a reported result (ADR-012).
 
     Raises:
         ValueError: bad ``k`` or ``seed``, or an invalid strategy selection.
         ManifestError: the manifest could not be written.
         ManifestConflictError: a manifest for this draw records another support.
+        DirtyTreeError: the tree is dirty or unknown and ``exploratory`` is False.
     """
+    # Checked first, before any work: see run_provenance.
+    provenance = run_provenance(exploratory=exploratory)
     strategy = strategy or RandomStrategy()
     if not isinstance(strategy, SupportStrategy):
         raise TypeError(f"{strategy!r} does not implement SupportStrategy")
@@ -402,8 +420,9 @@ def draw_support(
         "masking": ctx.masking,
         "config_path": str(config_path) if config_path else None,
         "config_sha256": sha256_file(config_path) if config_path else None,
-        "git_commit": git_commit(),
-        "git_dirty": git_is_dirty(),
+        "git_commit": provenance["git_commit"],
+        "git_dirty": provenance["git_dirty"],
+        "exploratory": provenance["exploratory"],
         "numpy_version": np.__version__,
         "seed_scheme": _SEED_SCHEME,
         "created_utc": utc_now_iso(),
@@ -411,7 +430,7 @@ def draw_support(
 
     path = manifest_path(manifest_root, dataset, category, k, strategy.name, seed)
     _validate_manifest(manifest)
-    _write_manifest(path, manifest)
+    manifest = _write_manifest(path, manifest)
 
     return SupportDraw(
         dataset=dataset, category=category, k=k, strategy=strategy.name, seed=seed,
@@ -430,12 +449,14 @@ def draw_supports(
     strategy: SupportStrategy | None = None,
     features: Mapping[str, np.ndarray] | None = None,
     context: RunContext | None = None,
+    exploratory: bool = False,
 ) -> list[SupportDraw]:
     """One draw per seed, by default the plan's 30."""
     return [
         draw_support(
             reader, category, k, seed, manifest_root=manifest_root,
             strategy=strategy, features=features, context=context,
+            exploratory=exploratory,
         )
         for seed in seeds
     ]
