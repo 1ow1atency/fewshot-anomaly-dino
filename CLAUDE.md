@@ -17,6 +17,22 @@ stop and say so rather than quietly working around it.
 - Each results file must record, next to its numbers: the config that produced
   it, the random seed, and the git commit hash of the working tree at run time.
   A number without that provenance does not get written down.
+- **A dirty working tree never backs a reported result.** A commit hash from a
+  tree with uncommitted changes does not identify the code that ran. Manifests
+  and results files with `git_dirty: true` may never back a reported number,
+  and neither may `git_dirty: null`: if cleanliness cannot be checked, it counts
+  as dirty. Dirty-tree runs are allowed only for exploratory or debug work,
+  must be labelled `exploratory: true` in the file they write, and never reach
+  the README, the report or a figure. Writers get their provenance from
+  [`fsad.utils.provenance.run_provenance`](src/fsad/utils/provenance.py), which
+  refuses a dirty tree unless the run is declared exploratory. Reported
+  aggregates go through
+  [`fsad.eval.aggregate.aggregate_results`](src/fsad/eval/aggregate.py) /
+  `summarise_results`, which refuse such inputs unless `exploratory=True` is
+  passed, and then label the output exploratory. On Kaggle the repository is
+  cloned at a commit, so real runs should always be clean. A dirty real run is
+  a fault to investigate, not something to rerun as exploratory. Reasoning:
+  ADR-012 in [docs/decisions.md](docs/decisions.md).
 - If a number is not yet measured, write `TBD` — never a guess, and never a
   figure copied from a paper and presented as ours.
 - **Undefined metric values are never averaged away.** Metrics return `nan` when

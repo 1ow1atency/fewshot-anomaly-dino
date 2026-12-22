@@ -39,7 +39,9 @@ run or reported, the constraint is repeated in
 ## ADR-012 — Committed manifests; dirty-tree output never backs a reported result
 
 **Status: Decided by Ali Ekram, 2026-12-22.** The dirty-tree rule was added the
-same day, after review of PR #4.
+same day, after review of PR #4. Its "unknown counts as dirty" clause, proposed
+by Claude, was approved by Ali Ekram the same day. The rule is repeated in
+CLAUDE.md §1.
 
 **Decision.**
 
