@@ -8,6 +8,7 @@ import pytest
 
 from fsad.eval.aggregate import (
     NaNInAggregateError,
+    PurposeError,
     UnreportableProvenanceError,
     aggregate_results,
     check_provenance,
@@ -17,8 +18,9 @@ from fsad.eval.aggregate import (
 C1, C2 = "1" * 40, "2" * 40
 
 
-def rec(value, *, dirty=False, exploratory=False, commit=C1):
-    return {"image_auroc": value, "git_commit": commit, "git_dirty": dirty, "exploratory": exploratory}
+def rec(value, *, dirty=False, exploratory=False, commit=C1, purpose="experiment"):
+    return {"image_auroc": value, "git_commit": commit, "git_dirty": dirty,
+            "exploratory": exploratory, "purpose": purpose}
 
 
 def test_clean_records_aggregate_and_are_labelled_reportable():
@@ -81,3 +83,59 @@ def test_missing_metric_and_empty_input():
         aggregate_results([rec(0.9)], "pixel_auroc")
     with pytest.raises(ValueError):
         aggregate_results([], "image_auroc")
+
+
+# ------------------------------------------------------------- purpose
+
+BOTH = (aggregate_results, summarise_results)
+
+
+@pytest.mark.parametrize("fn", BOTH)
+def test_single_purpose_is_recorded(fn):
+    out = fn([rec(0.9), rec(0.8)], "image_auroc")
+    assert out["purpose"] == "experiment" and out["purposes"] == {"experiment": 2}
+    out = fn([rec(0.9, purpose="sanity_check")], "image_auroc")
+    assert out["purpose"] == "sanity_check"
+
+
+@pytest.mark.parametrize("fn", BOTH)
+@pytest.mark.parametrize("purpose", [None, "demo", "Experiment"])
+def test_missing_or_unknown_purpose_is_refused_even_when_mixing_is_allowed(fn, purpose):
+    bad = rec(0.5, purpose=purpose)
+    if purpose is None:
+        del bad["purpose"]
+    with pytest.raises(PurposeError, match="no known purpose"):
+        fn([rec(0.9), bad], "image_auroc", allow_mixed_purposes=True, exploratory=True)
+
+
+@pytest.mark.parametrize("fn", BOTH)
+def test_different_purposes_are_refused_unless_allowed(fn):
+    records = [rec(0.9), rec(0.8, purpose="baseline")]
+    with pytest.raises(PurposeError, match="different purposes"):
+        fn(records, "image_auroc")
+    out = fn(records, "image_auroc", allow_mixed_purposes=True)
+    assert out["purpose"] == "mixed"                       # never labelled experiment
+    assert out["purposes"] == {"baseline": 1, "experiment": 1}
+
+
+@pytest.mark.parametrize("fn", BOTH)
+@pytest.mark.parametrize("check", ["sanity_check", "precision_check"])
+def test_checks_never_enter_an_experiment_aggregate(fn, check):
+    records = [rec(0.9), rec(0.8), rec(0.99, purpose=check)]
+    for kwargs in ({}, {"allow_mixed_purposes": True},
+                   {"allow_mixed_purposes": True, "exploratory": True, "allow_nan": True}):
+        with pytest.raises(PurposeError, match="never enter an experiment aggregate"):
+            fn(records, "image_auroc", **kwargs)
+
+
+def test_checks_may_be_mixed_with_each_other_when_allowed():
+    records = [rec(0.9, purpose="sanity_check"), rec(0.8, purpose="precision_check")]
+    with pytest.raises(PurposeError):
+        aggregate_results(records, "image_auroc")
+    assert aggregate_results(records, "image_auroc", allow_mixed_purposes=True)["purpose"] == "mixed"
+
+
+def test_provenance_is_checked_before_purpose():
+    """A dirty record is refused for its provenance, whatever its purpose."""
+    with pytest.raises(UnreportableProvenanceError):
+        aggregate_results([rec(0.9, dirty=True, purpose="demo")], "image_auroc")

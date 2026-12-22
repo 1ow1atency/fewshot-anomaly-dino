@@ -48,3 +48,29 @@ and the same expected values.
 
 Agreement tolerance and its measured justification are documented at the top of
 [`tests/test_metrics.py`](../test_metrics.py).
+
+## `patchcore_reference.npz` / `patchcore_reference.json`
+
+Reference outputs for [`src/fsad/features/patchcore.py`](../../src/fsad/features/patchcore.py),
+produced by **the official PatchCore code** (amazon-science/patchcore-inspection,
+commit `fcaa92f124fb1ad74a7acf56726decd4b27cbcad`, Apache-2.0), with
+`PatchCore._embed` run unmodified.
+
+- The npz holds fixed random layer2/layer3 feature maps and the official
+  embedding of each. There are two cases: real WideResNet-50 channel counts with
+  the published 1024/1024 setting, and odd non-square shapes with dimensions
+  that don't divide evenly.
+- The json records the source commit, licence, seed and torch/numpy versions.
+
+Only the post-backbone aggregation is exercised. A stand-in backbone returns the
+fixed tensors, so no weights are involved. The official modules import `faiss`
+and `timm` at module level, but neither is used on this path, so the generator
+registers empty stand-in modules for the import (faiss is excluded by ADR-001).
+When this was written, our port matched the official output bitwise.
+
+### Regenerating
+
+```bash
+git clone https://github.com/amazon-science/patchcore-inspection /path/to/pc
+python scripts/gen_patchcore_reference.py --official-dir /path/to/pc
+```

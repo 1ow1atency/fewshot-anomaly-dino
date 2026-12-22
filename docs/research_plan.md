@@ -7,6 +7,12 @@
 > never a result. Results, when they exist, live in `results/` with a config, a
 > seed and a commit hash, per rule 1 of [CLAUDE.md](../CLAUDE.md).
 
+> **Amended 2026-12-22** (author's review of PR #6, ADR-014): "masking on"
+> means AnomalyDINO's per-category masking table; support **rotation
+> augmentation** is added as a configuration factor (stage 4c) with hypothesis
+> H1d; the backbone comparison uses one shared detector, with the
+> PatchCore-faithful scorer kept as a separately labelled baseline.
+
 **Target completion: 2027-03-30** (placeholder, may change).
 Author: Ali Ekram. Drafted 2026-12-22.
 Companion to [literature_review.md](literature_review.md); the novelty claims
@@ -60,6 +66,26 @@ performance at k ∈ {1, 2, 4, 8}, and how does it compare between a ViT
   - *Rejected if:* CI contains 0 or favours the CNN.
   - *Note:* this is the one place where a null result is awkward to interpret —
     equal sensitivity would still be reportable, but weakly.
+  - *Scoring:* both backbones go through the **same** detector (cosine
+    distance, k = 1, mean of the top 1%, σ = 4), so only the features differ
+    (ADR-014). A PatchCore-faithful WideResNet scorer (squared L2, maximum)
+    is run as a separately labelled baseline and is not part of this test.
+- **H1d.** Rotation augmentation of the support set (AnomalyDINO's default:
+  every support image also enters the memory bank rotated by 45°, 90°, …, 315°)
+  **may reduce** support-draw sensitivity. A tiny bank covers few orientations,
+  and a draw whose orientation differs from much of the test set is penalised;
+  rotated views widen that coverage.
+  - *Supported if:* at k ∈ {1, 2}, paired per-category IQR of image AUROC is
+    smaller with augmentation on than off, at matched draws (common random
+    numbers), with a 95% bootstrap CI on the difference excluding 0.
+  - *Rejected if:* the CI contains 0 or favours augmentation off.
+  - *Expected pattern, stated in advance:* the effect, if any, is largest on
+    categories whose training images vary in orientation (AnomalyDINO's
+    "informed" setting rotates only hazelnut and screw). Rotation could also
+    hide orientation defects (for example MVTec's metal_nut *flip* and
+    transistor *misplaced*), so augmentation's effect on the **mean** is
+    reported per category and may be negative where its effect on the spread
+    is positive.
 
 ### RQ2 — Selection strategy
 
@@ -375,7 +401,8 @@ column is labelled `ORACLE — uses test labels, not achievable in deployment`.
 
 - AnomalyDINO's published ± std comes from the first-k/second-k/third-k training
   slices (Section 4, "Evaluation Metrics", footnote 4, p. 6 of v3), **not** from
-  random draws. Any side-by-side with our figures states this.
+  random draws. Any side-by-side with our figures states this. Our sanity-check
+  configs use the same slices (ADR-011 amendment); our experiments never do.
 - "k-shot" is not consistently defined across papers; VisionAD argues it should
   count samples rather than images. We count **images**, and say so.
 
@@ -394,7 +421,7 @@ a **variance-components model** on image AUROC:
 
 ```
 AUROC ~ 1 + (1 | category) + (1 | category:draw) + strategy + backbone
-        + resolution + masking + k
+        + resolution + masking + augmentation + k
 ```
 
 Report the estimated variance attributable to **support draw within category**
@@ -455,7 +482,7 @@ Full factorial over the requested factors, MVTec AD only:
 
 ```
 15 categories × 4 k-values × 3 strategies × 3 backbones
-   × 2 resolutions × 2 masking × 30 draws  =  64,800 evaluation cells
+   × 2 resolutions × 2 masking × 2 augmentation × 30 draws  =  129,600 evaluation cells
 ```
 
 A rough FLOP model (patch features cached, scoring = one cdist per cell) puts a
@@ -477,8 +504,10 @@ cannot come back empty — until the end.
 
 ### 5.2 Proposed design: staged, anchored on a reference configuration
 
-**Reference configuration:** DINOv2 ViT-S/14, resolution 448, masking on, exact
-PyTorch kNN per [decisions.md](decisions.md).
+**Reference configuration:** DINOv2 ViT-S/14, resolution 448, masking on
+(AnomalyDINO's per-category table), rotation augmentation off, exact PyTorch
+kNN per [decisions.md](decisions.md). Config:
+`configs/fewshot/dinov2_vits14_448.yaml`.
 
 | Stage | What varies | Draws | Cells | Purpose |
 |---|---|---|---|---|
@@ -486,15 +515,48 @@ PyTorch kNN per [decisions.md](decisions.md).
 | 2 | backbone (ViT-B/14, WRN-50) | 10 | 1,920 | RQ1c, ViT vs CNN |
 | 3 | resolution (672) | 10 | 960 | Configuration factor |
 | 4 | masking off | 10 | 960 | Configuration factor |
+| 4c | rotation augmentation on (AnomalyDINO "agnostic") | 10 | 960 | Configuration factor; **H1d** |
 | 4b | **MVTec HELD-OUT (7 cats), DEV-chosen config** | 30 | 2,520 | **RQ3c.** Within-dataset held-out |
 | 5 | **VisA, frozen config** | 30 | 4,320 | **RQ3a.** Cross-dataset frozen transfer |
-| | | | **19,440** | ≈ 4× fewer MVTec cells than full factorial |
+| | | | **20,400** | ≈ 8× fewer MVTec cells than full factorial |
 
 Stages 1–4 run on the **DEV half only** (8 categories), which is why their cell
 counts are lower than a 15-category sweep would give. Order matters: stage 1
 first, so that if everything later is lost, RQ1 still stands. Stage 4b runs after
 stages 1–4 settle the configuration and before the freeze; stage 5 runs only
 after the freeze in [§2.4](#24-freezing-before-visa).
+
+Runs that are **not cells of this design**, and never enter its analysis:
+
+- **Sanity check, before stage 1:** `configs/fewshot/anomalydino_default.yaml`
+  and `anomalydino_default_672.yaml`. Together they are the setting of
+  AnomalyDINO's published MVTec AD few-shot table (arXiv 2405.14529v3, Table 2):
+  - ViT-S/14 at 448 and at 672;
+  - their "agnostic" preprocessing, i.e. their masking table and rotation of
+    every support image;
+  - k ∈ {1, 2, 4, 8, 16};
+  - three runs whose support images are the first, second and third k
+    `train/good` file names. These use AnomalyDINO's slice selection, which
+    only sanity checks may use (ADR-011 amendment). Their run indices 0–2
+    take the place of the seeds 1000–1029 of §2.6.
+
+  Our MVTec AD numbers should land near the ones AnomalyDINO publishes for
+  that setting. If they do not, the pipeline is investigated before stage 1
+  is trusted. Their figures stay theirs and are never reported as ours.
+- **Baseline, alongside stage 2:** `configs/fewshot/wrn50_256_patchcore_baseline.yaml`,
+  WideResNet-50 with PatchCore's own scoring.
+- **Precision check, on the first real run:**
+  `configs/fewshot/dinov2_vits14_448_float32.yaml`, the reference configuration
+  with a float32 feature cache, to measure what the fp16 cache of §5.4 changes
+  (ADR-014).
+
+Every results file records its `purpose` (`experiment`, `baseline`,
+`sanity_check`, `precision_check`). The aggregation code
+(`fsad.eval.aggregate.aggregate_results` / `summarise_results`) refuses records
+of different purposes unless mixing is explicitly allowed. Even then, it never
+puts `sanity_check` or `precision_check` records into an aggregate with
+`experiment` records. These runs therefore cannot enter the design's
+aggregates.
 
 ### 5.3 Which factors to cut, and why
 
@@ -528,10 +590,18 @@ passes: 3 backbones × 2 resolutions = 6 over MVTec, and 1 over VisA at the froz
 config. Every cache file records the backbone, resolution, preprocessing and
 commit that produced it, so a stale cache cannot silently contaminate a run.
 
+With rotation augmentation on (stage 4c), each support image contributes 8
+rotated views, each needing its own forward pass. These are cached per image,
+and only for images some draw actually used, never for the whole training set:
+8 rotations of every training image would be 8× the plain cache on disk. They
+come from `train/good` only, like the support itself.
+
 ### 5.5 Honest estimate
 
 **Scoring:** ~17k cells at 0.5–2 s ⇒ roughly **2–10 GPU-hours**.
-**Extraction:** 6 MVTec passes + 1 VisA pass over roughly 5k and 11k images.
+**Extraction:** 6 MVTec passes + 1 VisA pass over roughly 5k and 11k images,
+plus 8 forward passes for every distinct support image used in stage 4c (not yet
+estimated; at most 8× the DEV categories' training images).
 **Total estimate: well inside 30 GPU-h/week; the plan is bounded by session
 management and disk, not FLOPs.**
 

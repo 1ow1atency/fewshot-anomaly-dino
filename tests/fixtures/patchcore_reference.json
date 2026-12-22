@@ -1,0 +1,49 @@
+{
+  "source": "https://github.com/amazon-science/patchcore-inspection",
+  "source_commit": "fcaa92f124fb1ad74a7acf56726decd4b27cbcad",
+  "licence": "Apache-2.0",
+  "function": "patchcore.patchcore.PatchCore._embed (unmodified)",
+  "torch_version": "2.11.0",
+  "numpy_version": "2.1.3",
+  "seed": 20261222,
+  "cases": {
+    "wrn50_dims": {
+      "pretrain_embed_dimension": 1024,
+      "target_embed_dimension": 1024,
+      "patchsize": 3,
+      "patch_shapes": [
+        [
+          4,
+          4
+        ],
+        [
+          2,
+          2
+        ]
+      ],
+      "output_shape": [
+        16,
+        1024
+      ]
+    },
+    "odd_shapes": {
+      "pretrain_embed_dimension": 20,
+      "target_embed_dimension": 12,
+      "patchsize": 3,
+      "patch_shapes": [
+        [
+          7,
+          5
+        ],
+        [
+          4,
+          3
+        ]
+      ],
+      "output_shape": [
+        70,
+        12
+      ]
+    }
+  }
+}

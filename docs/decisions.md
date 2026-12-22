@@ -11,7 +11,7 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-012 are Decided; where one was
+built on it without a decision. ADR-001 to ADR-014 are Decided; where one was
 first drafted as a proposal, its status line says so. **As of 2026-12-22 every
 entry is Decided.**
 
@@ -31,8 +31,219 @@ run or reported, the constraint is repeated in
 | ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | **Decided** |
 | ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | **Decided** |
 | ADR-010 | Pixel metrics are computed at native ground-truth resolution | **Decided** |
-| ADR-011 | How a seed becomes a support set | **Decided** |
+| ADR-011 | How a seed becomes a support set (amended 2026-12-23: AnomalyDINO slice for sanity checks only) | **Decided** |
 | ADR-012 | Committed manifests; dirty-tree output never backs a reported result | **Decided** |
+| ADR-013 | Backbone weights: sources, pins and licences | **Decided** |
+| ADR-014 | Patch-kNN conventions, augmentation, and deviations from AnomalyDINO / PatchCore | **Decided** |
+
+---
+
+## ADR-014 — Patch-kNN conventions and deliberate deviations from AnomalyDINO / PatchCore
+
+**Status: Decided** (approved by Ali Ekram, 2026-12-22, with amendments to
+items 1–3 and 9). First proposed by Claude, 2026-12-22. Implemented in the PR
+for issue #5. Nothing has been run on real data.
+
+**Context.** The detector follows AnomalyDINO and the WideResNet features follow
+PatchCore. Every convention taken from either is cited with file:line, at
+pinned commits, in the module that implements it:
+
+- AnomalyDINO `dd35b0f1f6ff6146d196fe4efd3457a58ebcb1e0`:
+  [`fsad.models.patch_knn`](../src/fsad/models/patch_knn.py),
+  [`fsad.features.masking`](../src/fsad/features/masking.py),
+  [`fsad.features.policy`](../src/fsad/features/policy.py) and
+  [`fsad.features.augment`](../src/fsad/features/augment.py).
+- PatchCore `fcaa92f124fb1ad74a7acf56726decd4b27cbcad`:
+  [`fsad.features.patchcore`](../src/fsad/features/patchcore.py) and
+  [`fsad.features.backbones`](../src/fsad/features/backbones.py).
+
+In a few places we deviate on purpose, or neither codebase settles the right
+choice. They are recorded here so they can be quoted correctly whenever our
+numbers are set beside published ones.
+
+**Decisions.**
+
+1. **Rotation augmentation of the support set is implemented as AnomalyDINO
+   does it, as a config option and a factor of the plan** (amended; the
+   proposal had dropped it).
+   - *Which rotations.* AnomalyDINO's `augment_image` defaults: 0°, 45°, …,
+     315°, eight views per support image, the unrotated one included
+     (`src/utils.py:35-43`). The call site passes no angles
+     (`src/detection.py:93`).
+   - *How.* `rotate_image` is ported unchanged (`src/utils.py:46-50`): OpenCV
+     rotation about (w/2, h/2), same frame, bilinear, reflect-101 border. It is
+     applied to the decoded image before resizing (`src/detection.py:89-98`).
+     The views are not masked (`src/detection.py:102`, `run_anomalydino.py:41`).
+   - *Which categories.* `augmentation.rotation` takes `none`, `agnostic` (every
+     category; their default, `src/utils.py:164-165,193-194`) or `informed`
+     (MVTec AD hazelnut and screw only, `src/utils.py:147-162`; no VisA
+     category, `src/utils.py:195-196`).
+   - *Data.* Augmented features come only from `train/good` images; the cache
+     refuses any other image. They are cached per image, and only for images a
+     draw has used.
+   - *Plan.* `augmentation on/off` is a factor (research plan §5.2, stage 4c),
+     with hypothesis H1d: augmentation may reduce support-draw sensitivity. The
+     reference configuration keeps rotation off.
+2. **"Masking on" means AnomalyDINO's per-category masking table** (approved as
+   proposed). On MVTec AD that is capsule, hazelnut, pill, screw and toothbrush
+   (`src/utils.py:129-144`); on VisA it is every category
+   (`src/utils.py:190-191`). `detector.masking` takes `anomalydino_table`, `none`
+   or `all`. The results file records the policy, the per-category decision and
+   the table line it came from. The table policies refuse datasets AnomalyDINO
+   has no table for (its fallback for those is a default, not a table,
+   `src/utils.py:197-213`), so a third dataset needs an explicit choice.
+3. **Both detectors, as a config option** (amended).
+   - *Backbone comparison (RQ1c).* WideResNet-50 features go through the same
+     detector as DINOv2: cosine distance, k = 1, mean of the top 1%, σ = 4. Only
+     the backbone changes (`configs/fewshot/wrn50_256.yaml`, purpose
+     `experiment`).
+   - *Baseline.* PatchCore-faithful scoring (squared L2, k = 1, maximum, no
+     masking, no rotation) is kept as a separate, labelled baseline
+     (`configs/fewshot/wrn50_256_patchcore_baseline.yaml`, purpose `baseline`).
+   - *Enforcement.* `detector.convention` (`anomalydino`, `patchcore`, `custom`)
+     names the scoring convention. The run is refused if the detector fields
+     contradict it.
+4. **WideResNet input: smaller edge 256, no centre crop.** PatchCore resizes to
+   256 and crops 224 (`datasets/mvtec.py:74-79`). The crop discards the border,
+   so maps could not be restored to native resolution (ADR-010). Resizing to
+   256 keeps PatchCore's feature scale and covers the whole image.
+5. **No coreset subsampling of the WRN memory bank.** PatchCore subsamples with
+   an approximate greedy coreset, 10% or 1% (`sample_training.sh:10,22`). A
+   few-shot bank is small, and a coreset over it would be confounded with the
+   support-selection study (RQ2), which compares coreset *selection of support
+   images*.
+6. **Patch-grid fitting.** We resize both sides to the nearest multiple of the
+   patch size (`fsad.data.preprocess`). AnomalyDINO resizes the smaller edge and
+   crops the remainder of the other side to a multiple of 14
+   (`src/backbones.py:116-121`), then stretches the cropped grid back over the
+   full image (`src/utils.py:56`). For MVTec at 448 and 672 (square, multiples
+   of 14) the two are identical. For non-square images (VisA), ours keeps the
+   map aligned to the image, at the cost of an aspect change of at most half a
+   patch.
+7. **Smoothing for WRN at native resolution.** σ = 4 native pixels. PatchCore
+   applies σ = 4 to its 224-pixel map (`common.py:186-208`), which is a wider
+   kernel in native pixels.
+8. **Deterministic PCA for masking.** `svd_solver="full"` instead of
+   AnomalyDINO's unseeded `"randomized"` (`src/backbones.py:164`); see
+   `fsad.features.masking`.
+9. **float16 feature cache by default (plan §5.4), with a planned float32
+   check** (amended). `features.cache_dtype` is `float16` or `float32`.
+   - *Default.* Distances are computed on float16-rounded features upcast to
+     float32. Masks are computed from the float32 features before the cast.
+   - *Planned check.* The first real run also runs
+     `configs/fewshot/dinov2_vits14_448_float32.yaml` (purpose
+     `precision_check`) on the same category, k and seed as the reference
+     config, and records the float16-vs-float32 difference in per-image scores
+     and in the metrics. A test keeps that config identical to the reference
+     except for the dtype.
+   - *Why a config, not a command-line flag.* The option is a config key rather
+     than a command-line flag, because CLAUDE.md §3 makes the YAML the single
+     source of truth for a run.
+   - *Pending.* Until the check is run, the fp16 effect is **TBD**.
+
+**Sanity check** (amended 2026-12-23). Two configs with purpose
+`sanity_check` reproduce the setting of AnomalyDINO's published MVTec AD
+few-shot table (arXiv 2405.14529v3, Table 2):
+`configs/fewshot/anomalydino_default.yaml` for its "AnomalyDINO-S (448)" rows
+and `anomalydino_default_672.yaml` for its "AnomalyDINO-S (672)" rows. They are
+not cells of the plan. Each part of the setting was checked against both the
+paper and the code at dd35b0f:
+
+| Part of the setting | Paper (v3) | Code / README at dd35b0f | Our configs |
+|---|---|---|---|
+| Backbone | ViT-S, sec. 4 "Defaults" | `run_anomalydino.py:19` | `dinov2_vits14` |
+| Resolution (smaller edge) | 448 and 672, sec. 4 "Defaults"; both rows in Table 2 | default 448, `run_anomalydino.py:25`; both rows in `README.md:96-97` | 448 and 672 (two configs) |
+| Rotation | "agnostic", the main paper's focus: sec. 3.2 and sec. 4 "Defaults" | `--preprocess agnostic` default, `run_anomalydino.py:23`; every object rotated, `src/utils.py:164-165` | `rotation: agnostic` |
+| Masking | Table 8 (appendix C.1): capsule, hazelnut, pill, screw, toothbrush | `src/utils.py:129-144`, the same five | `masking: anomalydino_table` |
+| Support images masked | no | `--mask_ref_images` default False, `run_anomalydino.py:41` | no |
+| Distance and image score | cosine; mean of the 1% highest patch distances, sec. 3.1 | `L2_normalized`, `run_anomalydino.py:31`; k = 1, `:33` | `cosine`, `mean_top1p`, k = 1 |
+| Shots | k ∈ {1, 2, 4, 8, 16}, sec. 4.1 and Table 2 | `--shots 1 2 4 8 16`, `README.md:53` | `run.k`, one cell per file |
+| Runs and support images | 3 runs; first, second, third k train samples, sec. 4 footnote 4 | `--num_seeds 3`, `README.md:53`; slice at `src/detection.py:76` | `support.strategy: anomalydino_slice`, `run.seed` ∈ {0, 1, 2} (ADR-011 amendment) |
+
+**Outcome of the check.** Before this amendment, `anomalydino_default.yaml`
+matched the 448 rows in everything but the support images. The 672 rows had no
+config, so `anomalydino_default_672.yaml` was added; a test keeps it identical
+to the 448 config apart from the resolution. AnomalyDINO publishes the 448
+figures twice: in the paper's Table 2 and in the README table at dd35b0f. The
+standard deviation of at least the 1-shot 448 entry differs between the two, so
+the README table appears to come from separate runs. Both are theirs and
+neither is copied here. Our results are **TBD**.
+
+**Cost of 672 (CLAUDE.md §4).** At 672 an MVTec image is a 48 × 48 grid of
+384-d features: 3.54 MB in float32. The per-category cache holds every
+`train/good` and test image, which is 18.9 GB over all 5,354 MVTec AD images,
+against 8.4 GB at 448. The largest memory bank in the grid is
+16 images × 8 rotations × 2,304 patches = 294,912 patches. That is 0.45 GB in
+float32, and the kNN search is chunked. The cost is justified only because the
+published table has a 672 row to compare against. No experiment uses 672.
+Running it on Kaggle needs the per-category cache cleared as it goes, or the
+disk quota checked first; neither has been verified.
+
+**Remaining differences from their code:**
+
+- **Decoding.** We use PIL, they use OpenCV. Identical for MVTec's PNGs.
+- **PCA solver.** See item 8.
+- **Short slices.** A slice past the end of the pool is refused, not shortened
+  (ADR-011 amendment). It does not arise on MVTec AD for the published grid:
+  the largest slice ends at image 48, and the smallest `train/good` pool
+  (toothbrush) holds 60.
+
+**Not verified.** AnomalyDINO decodes with OpenCV
+(`cv2.imread(..., IMREAD_COLOR)`, then BGR to RGB, `src/detection.py:89,150`).
+For VisA's JPEGs the two decoders may differ by a level or so on some pixels.
+This has not been measured.
+
+**Commits us to.** Every results JSON embeds its full config and records
+`purpose`, the scoring convention, the resolved masking and rotation decisions
+with their sources, and the cache dtype. Changing any item after a result is
+reported requires a new ADR.
+
+---
+
+## ADR-013 — Backbone weights: sources, pins and licences
+
+**Status: Decided** (approved by Ali Ekram, 2026-12-22). Proposed by Claude,
+2026-12-22. The licence facts are recorded from the sources below.
+
+| Backbone | Weights | Source | SHA-256 (measured 2026-12-22) | Licence |
+|---|---|---|---|---|
+| DINOv2 ViT-S/14 | LVD-142M, `dinov2_vits14_pretrain.pth`, 88,283,115 B | `dl.fbaipublicfiles.com/dinov2/...` via `torch.hub` | `b938bf1b…f60cd9` | **Apache-2.0** |
+| DINOv2 ViT-B/14 | LVD-142M, `dinov2_vitb14_pretrain.pth`, 346,378,731 B | as above | `0b8b82f8…fad8c73` | **Apache-2.0** |
+| WideResNet-50-2 | ImageNet-1k, torchvision `IMAGENET1K_V1`, `wide_resnet50_2-95faca4d.pth`, 138,223,492 B | `download.pytorch.org/models/...` | `95faca4d…10950b8` | see below |
+
+Full hashes are in [`fsad.features.backbones.WEIGHTS`](../src/fsad/features/backbones.py).
+
+**DINOv2.** "DINOv2 code and model weights are released under the Apache
+License 2.0" (facebookresearch/dinov2 `README.md:660` at commit `7764ea0`). The
+same README places other weights under the *FAIR Noncommercial Research
+License*: XRay-DINO (`:160`) and Cell-DINO (`:757`). We do not use those.
+
+**WideResNet-50-2.** torchvision's code is BSD-3-Clause. On weights, torchvision
+says only: "The pre-trained models provided in this library may have their own
+licenses or terms and conditions derived from the dataset used for training. It
+is your responsibility to determine whether you have permission to use the
+models for your use case." (torchvision 0.26.0 package metadata, "Pre-trained
+Model License"). These weights were trained on ImageNet-1k, whose terms of
+access limit the database to non-commercial research and education. That text
+was not re-fetched in this phase; check image-net.org before any commercial use.
+Our use, research plus a free non-commercial demo (README licence section), is
+within that.
+
+**Decisions.**
+
+- **Pin the code.** DINOv2 is loaded from `torch.hub` at commit
+  `7764ea0f912e53c92e82eb78a2a1631e92725fc8`, not `main` as AnomalyDINO does
+  (`src/backbones.py:100`), so upstream changes cannot alter a run.
+  `skip_validation=True` is needed because torch.hub's fork check only accepts
+  branch and tag names.
+- **Verify the weights.** After loading, the file in the torch hub cache is
+  hashed and compared with the table above. A mismatch raises `WeightsError`.
+  The hash is recorded in the feature-cache fingerprint and in every results
+  file.
+- **Never commit or ship weights.** They download at run time into the torch hub
+  cache, outside the repository. `*.pth`/`*.pt` are already git-ignored. No
+  weights go into a Docker image. The demo downloads them at start-up, as it
+  does no dataset images.
 
 ---
 
@@ -136,7 +347,8 @@ fitted scorers, which are large and fully regenerable.
 **Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, all three
 parts approved as written: the entropy mixes in dataset and category but not
 strategy or `k`; supports are nested across `k`; the permutation is built from
-the raw PCG64 bitstream). Implemented in
+the raw PCG64 bitstream). **Amended 2026-12-23** (approved by Ali Ekram): one
+exception for sanity checks, at the end of this entry. Implemented in
 [`fsad.data.sampling`](../src/fsad/data/sampling.py).
 
 **Context.** [research_plan.md §2.6](research_plan.md) fixes the seeds
@@ -194,6 +406,57 @@ invalidates the comparison with earlier draws and requires a new ADR.
 which categories ran first. *Independent draws per `k`*: also valid, but it
 throws away the pairing across `k` for no benefit. *Seed-only entropy*: rejected
 for the cross-category correlation described above.
+
+### Amendment, 2026-12-23: AnomalyDINO's slice selection, for sanity checks only
+
+**Decision.** One support strategy does not follow the scheme above:
+`anomalydino_slice` (`AnomalyDINOSliceStrategy`). It is allowed **only** in
+runs whose config has `purpose: sanity_check`.
+
+- **What it does.** It takes the category's `train/good` file names, sorted with
+  Python's `sorted()`, and returns the slice `[seed*k:(seed+1)*k]`, where `seed`
+  is AnomalyDINO's run index (0, 1, 2). This is
+  `list_images(folder)[seed*k:(seed+1)*k]` at AnomalyDINO dd35b0f
+  (`src/detection.py:76`, with `list_images` at `src/utils.py:30-32`). The paper
+  states the same in section 4, footnote 4 (arXiv 2405.14529v3): the three runs
+  use "the first k, second k and third k train samples".
+- **What it does not use.** It ignores the seeded candidate order, so it is
+  neither random nor nested across `k`.
+- **Two deliberate differences from their code.**
+  - A slice that runs past the end of the pool is refused. AnomalyDINO warns
+    and continues with fewer than k images (`src/detection.py:80-81`), which is
+    no longer a k-shot run.
+  - Repeated file names in a pool are refused.
+
+**Why the exception.** The sanity check exists to compare our implementation
+with AnomalyDINO's published MVTec AD table. With our seeded draws, a gap
+between our numbers and theirs could come from the code or from the choice of
+support images. With their exact images, it can only come from the code (and
+the differences listed in ADR-014). The fixed slices make poor experimental
+draws, for the reasons the main decision gives: they are the same positions in
+every category, and they do not sample the pool. So they are kept out of
+everything else.
+
+**How it is kept out of experiments.**
+
+- **The strategy refuses.** Its constructor refuses every purpose but
+  `sanity_check`. The pipeline builds it from the config before anything is
+  read or written, so an experiment config that asks for it stops before any
+  manifest, feature or result exists. A test covers every shipped
+  non-sanity config.
+- **Aggregation refuses.** `aggregate_results` / `summarise_results` refuse
+  records of different purposes unless the caller passes
+  `allow_mixed_purposes=True`, and the result is then labelled `"mixed"`.
+  They never let `sanity_check` or `precision_check` records into an aggregate
+  with `experiment` records, even with that flag.
+- **Records say where they came from.** Manifests record
+  `strategy: anomalydino_slice` and a `seed_scheme` naming the slice, and they
+  live under their own file names (`k{K}_anomalydino_slice_seed{S}.json`). No
+  record can be mistaken for a random draw.
+
+**Commits us to.** The seeds 1000–1029 and the scheme above remain the only
+source of supports for experiments, baselines and precision checks. A new
+exception requires a new amendment.
 
 ---
 

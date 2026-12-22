@@ -34,6 +34,18 @@ bitstream, but not the algorithms behind ``Generator`` methods, which may change
 between releases and would silently change every draw. Sorting raw 64-bit draws
 depends only on the guaranteed part.
 
+AnomalyDINO's slice selection (sanity checks only)
+--------------------------------------------------
+:class:`AnomalyDINOSliceStrategy` reproduces how AnomalyDINO picks reference
+images: the ``train/good`` file names sorted, sliced by run index,
+``list_images(folder)[seed*k:(seed+1)*k]`` (AnomalyDINO dd35b0f
+``src/detection.py:76``, ``list_images`` at ``src/utils.py:30-32``). It ignores
+the seeded candidate order, so it is neither random nor nested across ``k``,
+and it is not a strategy of the research plan. It exists only so that
+``sanity_check`` configs can run on exactly the images AnomalyDINO's published
+numbers came from. Its constructor refuses every other purpose. The exception
+and its reasons are recorded in ADR-011 (amendment of 2026-12-23).
+
 Adding a strategy
 -----------------
 Implement :class:`SupportStrategy`: a ``name``, a ``requires_features`` flag, and
@@ -55,6 +67,7 @@ from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 import numpy as np
 
 from fsad.data.samples import Sample
+from fsad.utils.purpose import validate_purpose
 from fsad.utils.provenance import (
     run_provenance,
     sha256_file,
@@ -64,6 +77,8 @@ from fsad.utils.provenance import (
 )
 
 __all__ = [
+    "SUPPORT_STRATEGIES",
+    "AnomalyDINOSliceStrategy",
     "MANIFEST_FIELDS",
     "MANIFEST_SCHEMA_VERSION",
     "SEEDS",
@@ -76,6 +91,7 @@ __all__ = [
     "candidate_order",
     "draw_support",
     "draw_supports",
+    "make_strategy",
     "manifest_path",
     "strategy_rng",
 ]
@@ -165,6 +181,100 @@ class RandomStrategy:
         features: np.ndarray | None = None,
     ) -> list[int]:
         return list(range(k))
+
+
+class AnomalyDINOSliceStrategy:
+    """AnomalyDINO's reference-image selection, for ``sanity_check`` runs only.
+
+    AnomalyDINO picks the reference images of run ``seed`` as
+    ``list_images(f"{data_root}/{object}/train/good/")[seed*k:(seed+1)*k]``
+    (dd35b0f ``src/detection.py:70-76``), where ``list_images`` is the file names
+    sorted with Python's ``sorted`` (``src/utils.py:30-32``). The paper states the
+    same in section 4, footnote 4 (arXiv 2405.14529v3): the three runs use "the
+    first k, second k and third k train samples".
+
+    Here the run index is the draw's ``seed``. The pool is ordered by file name
+    with ``sorted``, exactly as ``list_images`` orders it, and the strategy
+    returns the indices of that slice into the seeded candidates, so
+    :func:`draw_support` validates and records it like any other draw.
+
+    Differences from AnomalyDINO, both deliberate:
+
+    - A slice that runs past the end of the pool raises. AnomalyDINO prints a
+      warning and continues with fewer than ``k`` images (``src/detection.py:80-81``),
+      which would no longer be a ``k``-shot run. On MVTec AD the largest slice of
+      the published grid (``k`` = 16, run 2) ends at image 48, and the smallest
+      ``train/good`` pool (toothbrush) holds 60.
+    - Two pool images with the same file name raise, because the sort order
+      would then depend on the directory. In AnomalyDINO all images sit in one
+      folder, so this cannot happen there.
+
+    Raises:
+        ValueError: ``purpose`` is not ``sanity_check`` (ADR-011 amendment), or
+            ``run_index`` is not a non-negative int.
+    """
+
+    name = "anomalydino_slice"
+    requires_features = False
+    seed_scheme = (
+        "AnomalyDINO slice (sanity_check only, ADR-011 amendment): train/good "
+        "file names sorted with Python sorted(), slice [seed*k:(seed+1)*k], as "
+        "list_images(...)[seed*k:(seed+1)*k] at AnomalyDINO dd35b0f "
+        "src/detection.py:76; the seeded candidate order is not used"
+    )
+
+    def __init__(self, run_index: int, *, purpose: str) -> None:
+        if validate_purpose(purpose) != "sanity_check":
+            raise ValueError(
+                f"support strategy {self.name!r} is allowed only for purpose "
+                f"'sanity_check', not {purpose!r}. It reproduces AnomalyDINO's "
+                "fixed file slices and is not a random draw, so it can never back "
+                "an experiment (ADR-011 amendment)."
+            )
+        _validate_seed(run_index)
+        self.run_index = run_index
+
+    def select(
+        self,
+        candidates: Sequence[Sample],
+        k: int,
+        rng: np.random.Generator,
+        features: np.ndarray | None = None,
+    ) -> list[int]:
+        names = [Path(s.relpath).name for s in candidates]
+        if len(set(names)) != len(names):
+            raise ValueError(
+                f"{self.name}: the train/good pool has repeated file names, so "
+                "AnomalyDINO's order by file name is not defined"
+            )
+        by_name = sorted(range(len(candidates)), key=names.__getitem__)
+        start, stop = self.run_index * k, (self.run_index + 1) * k
+        if stop > len(by_name):
+            raise ValueError(
+                f"{self.name}: run {self.run_index} with k={k} needs images "
+                f"{start}..{stop - 1} of a {len(by_name)}-image train/good pool. "
+                "AnomalyDINO would continue with fewer than k images "
+                "(src/detection.py:80-81); this is refused here."
+            )
+        return by_name[start:stop]
+
+
+#: Names a config's ``support.strategy`` may take; see :func:`make_strategy`.
+SUPPORT_STRATEGIES: tuple[str, ...] = ("random", AnomalyDINOSliceStrategy.name)
+
+
+def make_strategy(name: str, *, purpose: str, seed: int) -> SupportStrategy:
+    """The strategy a config names, checked against the run's ``purpose``.
+
+    ``random`` is allowed for every purpose. ``anomalydino_slice`` is allowed
+    only for ``sanity_check`` and uses ``seed`` as AnomalyDINO's run index.
+    """
+    validate_purpose(purpose)
+    if name == "random":
+        return RandomStrategy()
+    if name == AnomalyDINOSliceStrategy.name:
+        return AnomalyDINOSliceStrategy(seed, purpose=purpose)
+    raise ValueError(f"support.strategy must be one of {SUPPORT_STRATEGIES}, got {name!r}")
 
 
 def _entropy(dataset: str, category: str, seed: int, stream: str) -> list[int]:
@@ -359,6 +469,12 @@ def draw_support(
     if not isinstance(strategy, SupportStrategy):
         raise TypeError(f"{strategy!r} does not implement SupportStrategy")
     _validate_seed(seed)
+    run_index = getattr(strategy, "run_index", seed)
+    if run_index != seed:
+        raise ValueError(
+            f"strategy {strategy.name!r} was built for run {run_index} but the draw "
+            f"is for seed {seed}; the manifest would record the wrong one"
+        )
     dataset = reader.name
 
     pool = list(reader.train_good(category))
@@ -424,7 +540,7 @@ def draw_support(
         "git_dirty": provenance["git_dirty"],
         "exploratory": provenance["exploratory"],
         "numpy_version": np.__version__,
-        "seed_scheme": _SEED_SCHEME,
+        "seed_scheme": getattr(strategy, "seed_scheme", _SEED_SCHEME),
         "created_utc": utc_now_iso(),
     }
 
