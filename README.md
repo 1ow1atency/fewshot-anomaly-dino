@@ -90,4 +90,32 @@ export DATA_ROOT=/path/to/datasets
 
 ## License
 
-[MIT](LICENSE)
+**The code in this repository is [MIT](LICENSE).** Datasets are not included and
+are not covered by it.
+
+Figures derived from a dataset carry **that dataset's licence, not the MIT
+grant**, because a heatmap overlay or a cropped sample is adapted material:
+
+| Derived from | Licence of the figure | Attribution |
+|---|---|---|
+| MVTec AD, MVTec LOCO AD, MVTec AD 2 | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) | MVTec Software GmbH, citing Bergmann et al. |
+| VisA | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Zou, Jeong, Pemula, Zhang and Dabeer (Amazon Science) |
+
+The MVTec row matters: CC BY-NC-SA is **non-commercial** and **share-alike**, so
+those figures cannot be relicensed under MIT and the MIT grant does not reach
+them. Rather than leave that ambiguous, this repository states it plainly —
+the two licences sit side by side and neither overrides the other.
+
+Two commitments follow, and are kept:
+
+- **No dataset images are baked into the Docker image.** Data is mounted at run
+  time via `DATA_ROOT`. Publishing an image containing MVTec images would be
+  redistribution under non-commercial terms.
+- **The demo app stays free and non-commercial.** It ships no dataset images and
+  reads whatever `DATA_ROOT` points at.
+
+Full licence analysis, including what each dataset permits this public repository
+to show: [docs/datasets.md §5](docs/datasets.md#5-licence-consequences-for-a-public-repository).
+
+This is a description of how the project treats these licences, not legal
+advice; the licence texts themselves govern.
