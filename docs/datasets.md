@@ -176,7 +176,12 @@ stands unchanged: DEV holds `capsule`, `screw` and `transistor`.
 
 - **Mechanism:** a form on the official page ("Fill in the form") **[page]**.
   There is no anonymous direct link advertised.
-- **Archive:** `mvtec_anomaly_detection.tar.xz`
+- **Archive:** `mvtec_anomaly_detection.tar.xz`, served at
+  `https://mvtec-datasets.com/datasets/mvtec_anomaly_detection/mvtec_anomaly_detection.tar.xz`
+  (the URL the headers below were read from). The server does not enforce the
+  form; MVTec's terms must still be accepted on the page before downloading.
+  `scripts/fetch_mvtec.py` (Kaggle only) refuses to run without that
+  confirmation. Headers re-read 2026-12-23 with a HEAD request: unchanged.
 - **Size: 5,264,982,680 bytes = 4.90 GiB (5.26 GB)** **[header]**
 - **Last-Modified:** Fri, 27 Nov 2026 14:07:04 GMT **[header]**
 - **ETag:** `eefca59f2cede9c3fc5b6befbfec275e` **[header]**
