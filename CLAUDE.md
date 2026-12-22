@@ -85,6 +85,25 @@ stop and say so rather than quietly working around it.
 - **Never change `git user.name` or `git user.email`**, globally or locally.
 - Do not create remotes, push, or force-push without being asked.
 
+### Phase workflow
+
+Every phase of work follows this cycle. It applies from 2026-12-22 onward.
+
+1. **Open an issue** with `gh issue create`, describing the task and its
+   acceptance criteria before any code is written.
+2. **Work on a branch** named for the work (`feat/metrics`, `fix/...`), with
+   **small commits** that each stand on their own.
+3. **Push the branch** and **open a pull request** with `gh pr create`. The body
+   must say `Closes #<issue>`, and describe what was done, how it was tested,
+   and **any judgment calls** made along the way.
+4. **Never merge.** The author reviews and merges every pull request himself.
+   Do not merge, squash-merge, rebase-merge, or enable auto-merge, and do not
+   push to `main` once a branch is open for that work.
+
+Documentation-only changes that the author asks for directly may still go
+straight to `main`; anything touching `src/`, `tests/`, `configs/` or `scripts/`
+goes through the cycle above.
+
 ## 7. Working style
 
 - **Nearest-neighbour search is implemented in PyTorch, not faiss.** `faiss-cpu`
