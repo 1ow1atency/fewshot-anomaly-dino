@@ -44,8 +44,9 @@ import platform
 import sys
 import tempfile
 import time
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 import numpy as np
 import torch
@@ -59,8 +60,8 @@ from fsad.data.visa import VisA
 from fsad.eval.metrics import aupro, image_auroc, pixel_auroc
 from fsad.eval.profiling import MemoryStats, measure_latency, track_peak_memory
 from fsad.eval.resolution import prepare_pixel_metric_inputs
-from fsad.features.backbones import load_extractor
-from fsad.features.cache import build_or_load, build_or_load_support_views
+from fsad.features.backbones import FeatureExtractor, load_extractor
+from fsad.features.cache import FeatureCache, build_or_load, build_or_load_support_views
 from fsad.features.masking import MaskingConfig, dinov2_foreground_mask
 from fsad.features.policy import resolve_masking, resolve_rotation
 from fsad.models.patch_knn import DetectorConfig, PatchKNNDetector, check_convention
@@ -68,9 +69,20 @@ from fsad.utils.provenance import repo_root, run_provenance, sha256_file, utc_no
 from fsad.utils.purpose import PURPOSES, validate_purpose
 from fsad.utils.seed import set_seed
 
-__all__ = ["PURPOSES", "RESULTS_SCHEMA_VERSION", "ResultsExistError", "run_fewshot"]
+__all__ = [
+    "PURPOSES",
+    "RESULTS_SCHEMA_VERSION",
+    "FeatureContext",
+    "PreparedRun",
+    "ResultsExistError",
+    "execute_run",
+    "load_config",
+    "prepare_run",
+    "run_fewshot",
+]
 
-RESULTS_SCHEMA_VERSION = 2
+#: 3: adds ``sweep`` (null outside a sweep).
+RESULTS_SCHEMA_VERSION = 3
 
 
 class ResultsExistError(FileExistsError):
@@ -117,21 +129,99 @@ def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
     os.replace(tmp, path)
 
 
-def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
-    """Run the config and return the path of the results JSON written."""
-    t_start = time.perf_counter()
-    provenance = run_provenance(exploratory=exploratory)       # first: ADR-012
+@dataclass
+class PreparedRun:
+    """A config, validated and resolved for one run. Preparing writes nothing.
 
-    config_path = _resolve(config_path)
-    cfg = _load_yaml(config_path)
+    Everything :func:`execute_run` needs is decided here, so that a sweep can
+    validate every run of its grid before the first one starts.
+    """
+
+    config_path: Path
+    """The config file the results will cite (and hash). It must exist when the
+    run executes."""
+    cfg: dict[str, Any]
+    exploratory: bool
+    purpose: str
+    category: str
+    k: int
+    seed: int
+    device: torch.device
+    strategy: Any
+    reader: Any
+    pretrained: bool
+    backbone: str
+    backbone_options: dict[str, Any]
+    preprocess_cfg: PreprocessConfig
+    masking_cfg: MaskingConfig | None
+    cache_dtype: str
+    cache_root: Path
+    masking: Any
+    rotation: Any
+    angles: list[float]
+    detector_cfg: DetectorConfig
+    convention: str
+    data_cfg_path: Path
+    eval_cfg_path: Path
+    manifest_root: Path
+    eval_cfg: dict[str, Any]
+    prof_cfg: dict[str, Any]
+    results_path: Path
+
+    @property
+    def dataset(self) -> str:
+        """The reader's dataset name (``mvtec_ad``, ``visa``), as in paths."""
+        return self.reader.name
+
+    @property
+    def extractor_key(self) -> tuple[Any, ...]:
+        """Runs with equal keys can share one loaded backbone."""
+        return (self.backbone, json.dumps(self.backbone_options, sort_keys=True),
+                self.pretrained, str(self.device))
+
+    @property
+    def feature_key(self) -> tuple[Any, ...]:
+        """Runs with equal keys read the same feature cache: same category,
+        backbone, preprocessing (resolution), masking constants and dtype.
+        Rotation does not change the cached features; rotated support views are
+        cached per image and angle set, and shared the same way."""
+        return (self.dataset, self.category, *self.extractor_key,
+                json.dumps(asdict(self.preprocess_cfg), sort_keys=True),
+                json.dumps(asdict(self.masking_cfg), sort_keys=True) if self.masking_cfg else None,
+                self.cache_dtype, str(self.cache_root))
+
+
+def load_config(config_path: Path | str) -> tuple[Path, dict[str, Any]]:
+    """Resolve a config path (relative to the repo root) and parse it."""
+    path = _resolve(config_path)
+    return path, _load_yaml(path)
+
+
+def prepare_run(
+    cfg: Mapping[str, Any],
+    config_path: Path,
+    *,
+    exploratory: bool,
+    results_root: Path | None = None,
+    results_label: str | None = None,
+) -> PreparedRun:
+    """Validate ``cfg`` and resolve everything a run needs, writing nothing.
+
+    Refuses: an unknown purpose; random weights outside exploratory runs; a
+    support strategy the purpose forbids (ADR-011 amendment); masking on a
+    backbone without it; a policy or convention the detector contradicts.
+
+    ``results_root`` defaults to the config's ``output.results_root`` and
+    ``results_label`` to the config file's stem; the results file is
+    ``{results_root}/{dataset}/{category}/{results_label}/k{k}_seed{seed}.json``.
+    """
+    cfg = dict(cfg)
     run, feat_cfg, out_cfg = cfg["run"], cfg["features"], cfg["output"]
     purpose = validate_purpose(cfg["purpose"])
     data_cfg_path = _resolve(cfg["data_config"])
     eval_cfg_path = _resolve(cfg["eval_config"])
-    data_cfg = _load_yaml(data_cfg_path)["data"]
-    sampling_cfg = _load_yaml(data_cfg_path)["sampling"]
+    data_full = _load_yaml(data_cfg_path)
     eval_full = _load_yaml(eval_cfg_path)
-    eval_cfg, prof_cfg = eval_full["eval"], eval_full["profiling"]
 
     pretrained = bool(feat_cfg["pretrained"])
     if not pretrained and not exploratory:
@@ -141,54 +231,156 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
             "reported result"
         )
 
-    dataset, category = run["dataset"], run["category"]
+    category = run["category"]
     k, seed = int(run["k"]), int(run["seed"])
     # Refused here, before anything is read or written, if the purpose forbids it.
     strategy = make_strategy(cfg["support"]["strategy"], purpose=purpose, seed=seed)
-    set_seed(seed)
-    device = _device(run["device"])
 
     preprocess_cfg = PreprocessConfig.from_mapping(feat_cfg["preprocess"])
-    cache_dtype = feat_cfg["cache_dtype"]
     backbone = feat_cfg["backbone"]
     masking_cfg = (MaskingConfig.from_mapping(feat_cfg["masking"])
                    if backbone.startswith("dinov2_") else None)
     if cfg["detector"]["masking"] != "none" and masking_cfg is None:
         raise ValueError(f"masking is defined for DINOv2 only (research plan 5.3), not {backbone}")
 
-    # 1. Category, per-category policies, support draw (writes the manifest).
-    #    Paths use the reader's dataset name ("mvtec_ad", "visa"), as manifests
-    #    and caches do. Nothing is written before the draw.
-    reader = _reader(dataset, data_cfg)
+    # Paths use the reader's dataset name ("mvtec_ad", "visa"), as manifests
+    # and caches do.
+    reader = _reader(run["dataset"], data_full["data"])
     masking = resolve_masking(cfg["detector"]["masking"], reader.name, category)
     rotation = resolve_rotation(cfg["augmentation"]["rotation"], reader.name, category)
     angles = [float(a) for a in cfg["augmentation"]["angles"]]
     detector_cfg = DetectorConfig.from_mapping(cfg["detector"], masking=masking.applied)
     convention = cfg["detector"]["convention"]
     check_convention(convention, detector_cfg, rotation=rotation.applied)
-    results_path = (_resolve(out_cfg["results_root"]) / reader.name / category / config_path.stem
-                    / f"k{k}_seed{seed}.json")
+
+    root = Path(results_root) if results_root is not None else _resolve(out_cfg["results_root"])
+    label = results_label if results_label is not None else Path(config_path).stem
+    results_path = root / reader.name / category / label / f"k{k}_seed{seed}.json"
+
+    return PreparedRun(
+        config_path=Path(config_path), cfg=cfg, exploratory=exploratory, purpose=purpose,
+        category=category, k=k, seed=seed, device=_device(run["device"]), strategy=strategy,
+        reader=reader, pretrained=pretrained, backbone=backbone,
+        backbone_options=dict(feat_cfg["options"] or {}), preprocess_cfg=preprocess_cfg,
+        masking_cfg=masking_cfg, cache_dtype=feat_cfg["cache_dtype"],
+        cache_root=_resolve(feat_cfg["cache_root"]), masking=masking, rotation=rotation,
+        angles=angles, detector_cfg=detector_cfg, convention=convention,
+        data_cfg_path=data_cfg_path, eval_cfg_path=eval_cfg_path,
+        manifest_root=_resolve(data_full["sampling"]["manifest_root"]),
+        eval_cfg=eval_full["eval"], prof_cfg=eval_full["profiling"], results_path=results_path,
+    )
+
+
+class FeatureContext:
+    """The features of one category under one cache identity
+    (:attr:`PreparedRun.feature_key`), shared by every run that has that key.
+
+    Nothing is loaded or extracted until a run asks for it, so a sweep that
+    finds every run of a category already done never touches its features.
+    """
+
+    def __init__(
+        self,
+        template: PreparedRun,
+        provenance: Mapping[str, Any],
+        get_extractor: Callable[[], FeatureExtractor] | None = None,
+    ) -> None:
+        self.key = template.feature_key
+        self._template = template
+        self._provenance = dict(provenance)
+        self._get_extractor = get_extractor or (lambda: load_extractor(
+            template.backbone, pretrained=template.pretrained,
+            options=template.backbone_options).to(template.device))
+        self._extractor: FeatureExtractor | None = None
+        self._cache: FeatureCache | None = None
+        self._test: list[Any] | None = None
+        self._build: tuple[bool, float] | None = None
+        self.directories: set[Path] = set()
+        """Cache directories this context read or wrote (features, rotated views)."""
+
+    @property
+    def test(self) -> list[Any]:
+        if self._test is None:
+            self._test = self._template.reader.samples(self._template.category, "test")
+        return self._test
+
+    @property
+    def extractor(self) -> FeatureExtractor:
+        if self._extractor is None:
+            self._extractor = self._get_extractor()
+        return self._extractor
+
+    @property
+    def cache(self) -> FeatureCache:
+        if self._cache is None:
+            t = self._template
+            t0 = time.perf_counter()
+            self._cache, built = build_or_load(
+                list(t.reader.train_good(t.category)) + self.test, self.extractor, t.preprocess_cfg,
+                cache_root=t.cache_root, dataset=t.dataset, category=t.category,
+                masking_cfg=t.masking_cfg, dtype=t.cache_dtype, provenance=self._provenance,
+                device=t.device,
+            )
+            self._build = (built, time.perf_counter() - t0)
+            self.directories.add(self._cache.directory)
+        return self._cache
+
+    def claim_build(self) -> tuple[bool, float]:
+        """``(built, seconds)`` for the first run that asks, ``(False, 0.0)``
+        after: the run that triggered extraction is the one that records it."""
+        _ = self.cache
+        claimed, self._build = self._build, (False, 0.0)
+        assert claimed is not None
+        return claimed
+
+
+def execute_run(
+    prepared: PreparedRun,
+    features: FeatureContext,
+    provenance: Mapping[str, Any],
+    *,
+    sweep: Mapping[str, Any] | None = None,
+    t_start: float | None = None,
+) -> Path:
+    """Run one prepared config on shared features and write its results JSON.
+
+    ``sweep`` is recorded in the results file (name, variant, sweep file hash)
+    when the run is part of a sweep, and is ``null`` otherwise.
+    """
+    t_start = time.perf_counter() if t_start is None else t_start
+    if features.key != prepared.feature_key:
+        raise ValueError("feature context does not match the run's feature cache")
+    if bool(provenance["exploratory"]) != prepared.exploratory:
+        raise ValueError("provenance and run disagree on exploratory")
+    results_path = prepared.results_path
     if results_path.exists():
         raise ResultsExistError(f"{results_path} exists; results are never overwritten")
+
+    cfg = prepared.cfg
+    reader, category = prepared.reader, prepared.category
+    k, seed, device = prepared.k, prepared.seed, prepared.device
+    detector_cfg, eval_cfg, prof_cfg = prepared.detector_cfg, prepared.eval_cfg, prepared.prof_cfg
+    masking, rotation, angles = prepared.masking, prepared.rotation, prepared.angles
+    masking_cfg, preprocess_cfg = prepared.masking_cfg, prepared.preprocess_cfg
+    cache_dtype, convention, purpose = prepared.cache_dtype, prepared.convention, prepared.purpose
+    config_path, pretrained = prepared.config_path, prepared.pretrained
+    set_seed(seed)
+
+    # 1. Support draw (ADR-011; writes the manifest).
     draw = draw_support(
         reader, category, k, seed,
-        manifest_root=_resolve(sampling_cfg["manifest_root"]),
-        strategy=strategy,
-        context=RunContext(backbone=backbone, resolution=preprocess_cfg.size,
+        manifest_root=prepared.manifest_root,
+        strategy=prepared.strategy,
+        context=RunContext(backbone=prepared.backbone, resolution=preprocess_cfg.size,
                            masking=detector_cfg.masking, config_path=config_path),
-        exploratory=exploratory,
+        exploratory=prepared.exploratory,
     )
-    test = reader.samples(category, "test")
+    test = features.test
 
-    # 2. Features, cached per category for every draw.
-    extractor = load_extractor(backbone, pretrained=pretrained, options=feat_cfg["options"]).to(device)
-    t0 = time.perf_counter()
-    cache, built = build_or_load(
-        list(reader.train_good(category)) + test, extractor, preprocess_cfg,
-        cache_root=_resolve(feat_cfg["cache_root"]), dataset=reader.name, category=category,
-        masking_cfg=masking_cfg, dtype=cache_dtype, provenance=provenance, device=device,
-    )
-    t_features = time.perf_counter() - t0
+    # 2. Features, cached per category for every draw (and shared in a sweep).
+    extractor = features.extractor
+    cache = features.cache
+    built, t_features = features.claim_build()
 
     # 3. Support features: the plain cache, or, with rotation on, the rotated
     #    views of the support images only (train/good; extracted once, cached).
@@ -197,9 +389,10 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
     if rotation.applied:
         views = build_or_load_support_views(
             draw.samples, extractor, preprocess_cfg, angles=angles,
-            cache_root=_resolve(feat_cfg["cache_root"]), dataset=reader.name, category=category,
+            cache_root=prepared.cache_root, dataset=reader.name, category=category,
             dtype=cache_dtype, provenance=provenance, device=device,
         )
+        features.directories.add(views.directory)
         support = [v.features for v in views.views]
     else:
         support = [cache.get(s.relpath).features for s in draw.samples]
@@ -269,14 +462,15 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
         "k": k,
         "seed": seed,
         "strategy": draw.strategy,
+        "sweep": dict(sweep) if sweep is not None else None,
         "git_commit": provenance["git_commit"],
         "git_dirty": provenance["git_dirty"],
         "exploratory": provenance["exploratory"],
         "config_path": str(config_path),
         "config_sha256": sha256_file(config_path),
         "config": cfg,
-        "data_config_sha256": sha256_file(data_cfg_path),
-        "eval_config_sha256": sha256_file(eval_cfg_path),
+        "data_config_sha256": sha256_file(prepared.data_cfg_path),
+        "eval_config_sha256": sha256_file(prepared.eval_cfg_path),
         "manifest_path": str(draw.manifest_path),
         "support_files": list(draw.support_files),
         "support_sha256": draw.support_sha256,
@@ -327,3 +521,14 @@ def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
         raise ResultsExistError(f"{results_path} appeared during the run; not overwriting")
     _atomic_write_json(results_path, payload)
     return results_path
+
+
+def run_fewshot(config_path: Path | str, *, exploratory: bool = False) -> Path:
+    """Run the config and return the path of the results JSON written."""
+    t_start = time.perf_counter()
+    provenance = run_provenance(exploratory=exploratory)       # first: ADR-012
+    config_path, cfg = load_config(config_path)
+    prepared = prepare_run(cfg, config_path, exploratory=exploratory)
+    if prepared.results_path.exists():
+        raise ResultsExistError(f"{prepared.results_path} exists; results are never overwritten")
+    return execute_run(prepared, FeatureContext(prepared, provenance), provenance, t_start=t_start)

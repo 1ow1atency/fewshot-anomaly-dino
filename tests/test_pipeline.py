@@ -25,8 +25,17 @@ from fsad.data.sampling import SUPPORT_STRATEGIES, make_strategy
 from fsad.features.augment import ANOMALYDINO_ANGLES
 from fsad.features.policy import resolve_masking, resolve_rotation
 from fsad.models.patch_knn import DetectorConfig, check_convention
-from fsad.pipeline import PURPOSES, ResultsExistError, run_fewshot
-from fsad.utils.provenance import DirtyTreeError, repo_root
+from fsad.features.backbones import load_extractor
+from fsad.pipeline import (
+    PURPOSES,
+    FeatureContext,
+    ResultsExistError,
+    execute_run,
+    load_config,
+    prepare_run,
+    run_fewshot,
+)
+from fsad.utils.provenance import DirtyTreeError, repo_root, run_provenance
 from tests.test_features import FakeViT
 
 ROOT = repo_root()
@@ -255,6 +264,44 @@ def test_unknown_purpose_refused(env):
     _write(cfg_path, cfg)
     with pytest.raises(ValueError, match="purpose"):
         run_fewshot(cfg_path, exploratory=True)
+
+
+def _prepare(path):
+    path, cfg = load_config(path)
+    return prepare_run(cfg, path, exploratory=True)
+
+
+def test_runs_share_one_feature_context(env):
+    """One backbone load and one extraction serve every run with the same feature key."""
+    loads = []
+
+    def factory():
+        loads.append(1)
+        return load_extractor("wide_resnet50_2", pretrained=False, options={
+            "layers": ["layer2", "layer3"], "patchsize": 3,
+            "pretrain_embed_dimension": 1024, "target_embed_dimension": 1024})
+
+    prov = run_provenance(exploratory=True)
+    runs = [_prepare(_run_config(env, "wrn50_256.yaml", k=k, seed=s))
+            for k, s in ((1, 1000), (2, 1001))]
+    assert runs[0].feature_key == runs[1].feature_key
+    ctx = FeatureContext(runs[0], prov, get_extractor=factory)
+    first, second = (json.loads(execute_run(r, ctx, prov).read_text()) for r in runs)
+    assert len(loads) == 1
+    assert first["feature_cache"]["built_this_run"] is True
+    assert second["feature_cache"]["built_this_run"] is False and second["timing_s"]["features"] == 0.0
+    assert first["sweep"] is None and first["schema_version"] == 3
+    assert ctx.directories == {Path(first["feature_cache"]["directory"])}
+
+
+def test_prepare_writes_nothing_and_refuses_a_foreign_context(env):
+    prov = run_provenance(exploratory=True)
+    a = _prepare(_run_config(env, "wrn50_256.yaml"))
+    b = _prepare(_run_config(env, "wrn50_256.yaml", category="grid"))
+    for d in ("manifests", "features", "runs"):
+        assert not (env["tmp"] / d).exists()
+    with pytest.raises(ValueError, match="feature context"):
+        execute_run(b, FeatureContext(a, prov), prov)
 
 
 def test_results_are_never_overwritten(env):
