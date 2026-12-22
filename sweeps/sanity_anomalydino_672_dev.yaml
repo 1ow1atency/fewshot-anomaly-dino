@@ -1,0 +1,49 @@
+# SANITY CHECK, STAGE A (docs/sanity_check.md): the grid behind the
+# "AnomalyDINO-S (672)" columns of AnomalyDINO's per-category MVTec AD table
+# (arXiv 2405.14529v3, Table 6, p. 13), on the 8 DEV categories only
+# (configs/splits/mvtec_dev_heldout.yaml). Not part of the research plan; its
+# results never enter an experiment aggregate (fsad.eval.aggregate, purpose rule).
+#
+# 8 categories x k in {1, 2, 4, 8, 16} x run index {0, 1, 2} = 120 runs. Run index r
+# takes the train/good file names [r*k:(r+1)*k] (their src/detection.py:76;
+# ADR-011 amendment).
+#
+# DEV only, so a failure is debugged on DEV and never on held-out results
+# (research plan §2.3, amended 2026-12-23). Stage B
+# (sweeps/sanity_anomalydino_448.yaml, all 15 categories) cannot start until
+# this stage's verdict is a PASS for the same code.
+#
+# Compare with the pre-registered criterion by
+#   python scripts/compare_sanity.py --sweep sweeps/sanity_anomalydino_672_dev.yaml
+# which writes results/reports/sanity_anomalydino_672_dev.{md,json}.
+#
+# Disk: at 672 an MVTec image is 3.54 MB in float32 (48 x 48 x 384 x 4 bytes). With
+# per-category clearing, the cache holds one category at a time: its train/good
+# and test images, plus the rotated views of the support images (8 angles).
+# `scripts/run_sweep.py --dry-run` prints the estimate.
+
+sweep_version: 1
+name: sanity_anomalydino_672_dev
+purpose: sanity_check
+base_config: configs/fewshot/anomalydino_default_672.yaml
+dataset: mvtec
+categories: [bottle, capsule, carpet, leather, metal_nut, screw, transistor, wood]
+k: [1, 2, 4, 8, 16]
+seeds: [0, 1, 2]          # AnomalyDINO run indices (support.strategy: anomalydino_slice)
+overrides: {}
+variants:
+  - name: default
+    overrides: {}
+
+disk:
+  max_cache_gb: 10
+  clear_category_cache: true
+
+mlflow:
+  enabled: false
+  tracking_dir: results/mlflow
+
+output:
+  sweep_root: results/sweeps
+
+requires_passed: []       # the first stage

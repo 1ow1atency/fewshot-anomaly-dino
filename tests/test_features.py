@@ -41,7 +41,7 @@ from fsad.utils.provenance import repo_root
 FIXTURE = repo_root() / "tests" / "fixtures" / "patchcore_reference"
 WRN_OPTS = dict(layers=("layer2", "layer3"), patchsize=3,
                 pretrain_embed_dimension=1024, target_embed_dimension=1024)
-MASKING = MaskingConfig(threshold=10.0, kernel_size=3, border=0.2, center_keep_fraction=0.35)
+MASKING = MaskingConfig(threshold=10.0, kernel_size=3, border=0.2, center_keep_fraction=0.35, pca_solver="full", pca_random_state=None)
 CLEAN = {"git_commit": "c" * 40, "git_dirty": False, "exploratory": False}
 EXPLORATORY = {"git_commit": "d" * 40, "git_dirty": True, "exploratory": True}
 
@@ -214,7 +214,7 @@ def test_mask_morphology_runs_along_raster_order_only():
     but never into the rows above or below."""
     t = np.zeros((25, 4), np.float32)
     t[12, 0] = 40.0                               # grid (5, 5): row 2, col 2
-    cfg = MaskingConfig(threshold=10.0, kernel_size=3, border=0.2, center_keep_fraction=0.0)
+    cfg = MaskingConfig(threshold=10.0, kernel_size=3, border=0.2, center_keep_fraction=0.0, pca_solver="full", pca_random_state=None)
     mask = dinov2_foreground_mask(t, (5, 5), cfg).reshape(5, 5)
     assert mask[2, 1:4].all() and mask.sum() == 3
     assert not mask[1].any() and not mask[3].any()
@@ -225,7 +225,7 @@ def test_mask_dilation_wraps_across_row_ends():
     t[9, 0] = 40.0                                # row 1, last column
     # border=0: the whole grid is the "centre", so the flip heuristic, which
     # would otherwise see an empty central crop and flip, does not fire.
-    cfg = MaskingConfig(threshold=10.0, kernel_size=3, border=0.0, center_keep_fraction=0.0)
+    cfg = MaskingConfig(threshold=10.0, kernel_size=3, border=0.0, center_keep_fraction=0.0, pca_solver="full", pca_random_state=None)
     mask = dinov2_foreground_mask(t, (5, 5), cfg).reshape(5, 5)
     assert mask[1, 3] and mask[1, 4] and mask[2, 0]   # raster index 10 is the next row's start
     assert mask.sum() == 3
@@ -240,9 +240,41 @@ def test_mask_threshold_band_is_dropped_either_way():
 
 def test_masking_config_validation():
     with pytest.raises(ValueError):
-        MaskingConfig(threshold=10, kernel_size=2, border=0.2, center_keep_fraction=0.35)
+        MaskingConfig(threshold=10, kernel_size=2, border=0.2, center_keep_fraction=0.35, pca_solver="full", pca_random_state=None)
     with pytest.raises(ValueError):
-        MaskingConfig(threshold=10, kernel_size=3, border=0.6, center_keep_fraction=0.35)
+        MaskingConfig(threshold=10, kernel_size=3, border=0.6, center_keep_fraction=0.35, pca_solver="full", pca_random_state=None)
+
+
+def test_masking_pca_solver_switch():
+    """AnomalyDINO's randomized solver (ADR-014 item 8) is available for the
+    sanity check's controlled experiments; it needs a seed, and finds the same
+    mask as the exact solver on a clear foreground."""
+    import dataclasses
+
+    fg = np.zeros((10, 10), bool)
+    fg[2:8, 2:8] = True
+    t = _tokens_with_foreground(10, 10, fg)
+    rnd = dataclasses.replace(MASKING, pca_solver="randomized", pca_random_state=0)
+    np.testing.assert_array_equal(dinov2_foreground_mask(t, (10, 10), rnd),
+                                  dinov2_foreground_mask(t, (10, 10), MASKING))
+    np.testing.assert_array_equal(dinov2_foreground_mask(t, (10, 10), rnd),
+                                  dinov2_foreground_mask(t, (10, 10), rnd))      # seeded: repeatable
+    for solver, state in (("randomized", None), ("full", 0), ("arpack", None), ("randomized", True)):
+        with pytest.raises(ValueError):
+            dataclasses.replace(MASKING, pca_solver=solver, pca_random_state=state)
+    base = {"threshold": 10, "kernel_size": 3, "border": 0.2, "center_keep_fraction": 0.35}
+    with pytest.raises(KeyError):
+        MaskingConfig.from_mapping(base)                                         # no hidden default
+
+
+def test_switches_change_the_cache_fingerprint():
+    import dataclasses
+
+    ext = TinyExtractor(supports_masking=True)
+    fp = cache_fingerprint(ext, PRE, MASKING, dtype="float16")[0]
+    assert fp != cache_fingerprint(ext, dataclasses.replace(PRE, decoder="opencv"), MASKING, dtype="float16")[0]
+    rnd = dataclasses.replace(MASKING, pca_solver="randomized", pca_random_state=0)
+    assert fp != cache_fingerprint(ext, PRE, rnd, dtype="float16")[0]
 
 
 # --------------------------------------------------------------- cache
@@ -266,7 +298,7 @@ class TinyExtractor(FeatureExtractor):
 
 
 PRE = PreprocessConfig(resize_mode="smaller_edge", size=16, patch_multiple=4,
-                       interpolation="bilinear", mean=IMAGENET_MEAN, std=IMAGENET_STD)
+                       interpolation="bilinear", mean=IMAGENET_MEAN, std=IMAGENET_STD, decoder="pil")
 
 
 def _samples(fake_mvtec):

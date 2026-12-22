@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 __all__ = [
+    "CODE_PATHS",
+    "code_fingerprint",
     "DIRTY_CHECK_EXCLUDES",
     "DirtyTreeError",
     "GIT_COMMIT_ENV",
@@ -38,10 +40,11 @@ GIT_COMMIT_ENV = "FSAD_GIT_COMMIT"
 
 
 #: Paths a run writes into the repository itself, and which are therefore not
-#: evidence that the *code* differs from the commit. Support manifests are
-#: tracked (ADR-012), so without this exclusion the first manifest a run writes
-#: would mark the tree dirty and every later draw in that run would be refused.
-DIRTY_CHECK_EXCLUDES: tuple[str, ...] = ("results/manifests",)
+#: evidence that the *code* differs from the commit. Support manifests (ADR-012),
+#: sweep outputs and reports (ADR-015) are committed, so git does not ignore
+#: them; without this exclusion the first file a run wrote would mark the tree
+#: dirty and every later run would be refused.
+DIRTY_CHECK_EXCLUDES: tuple[str, ...] = ("results/manifests", "results/sweeps", "results/reports")
 
 
 class ProvenanceError(RuntimeError):
@@ -157,6 +160,28 @@ def run_provenance(*, exploratory: bool, cwd: Path | None = None) -> dict[str, o
             "exploratory and the reporting code refuses it by default."
         )
     return {"git_commit": commit, "git_dirty": dirty, "exploratory": bool(exploratory)}
+
+
+#: What a run's numbers can depend on. Two commits with the same objects here
+#: run the same code on the same configs, whatever else (docs, results, sweep
+#: files) differs between them. Used to tie the sanity check's stage B to the
+#: code that passed stage A (docs/sanity_check.md).
+CODE_PATHS: tuple[str, ...] = ("src", "scripts", "configs", "pyproject.toml", "requirements.txt")
+
+
+def code_fingerprint(commit: str = "HEAD", cwd: Path | None = None) -> dict[str, str | None]:
+    """The git object id of each of :data:`CODE_PATHS` at ``commit``.
+
+    Works in a shallow clone (only ``commit``'s own tree is read). A path absent
+    at ``commit`` maps to ``None``. Raises :class:`ProvenanceError` if git
+    cannot resolve ``commit`` at all: a fingerprint that cannot be computed
+    must not compare equal to anything.
+    """
+    root = cwd or repo_root()
+    if _run_git(["rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}"], root) is None:
+        raise ProvenanceError(f"cannot resolve commit {commit!r} with git in {root}")
+    return {path: _run_git(["rev-parse", "--verify", "--quiet", f"{commit}:{path}"], root)
+            for path in CODE_PATHS}
 
 
 def sha256_file(path: Path, chunk_size: int = 1 << 20) -> str:

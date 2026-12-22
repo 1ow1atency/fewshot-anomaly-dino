@@ -38,8 +38,15 @@ results/*
 !results/README.md
 # Support manifests are tracked: every reported result must be traceable to the
 # exact support images it used (ADR-012). They hold file names and metadata
-# only, never image data. Everything else under results/ stays ignored.
+# only, never image data.
 !results/manifests/
+# Clean sweep outputs (generated configs, per-run results JSON, progress log)
+# and sanity reports are tracked too (ADR-015). Exploratory ones never are.
+# Everything else under results/ (feature caches, MLflow store) stays ignored.
+!results/sweeps/
+results/sweeps/*-exploratory/
+!results/reports/
+results/reports/*-exploratory*
 mlruns/
 mlartifacts/
 checkpoints/

@@ -411,6 +411,13 @@ def test_manifests_are_tracked_and_other_results_ignored():
     assert not ignored("results/README.md")
     assert ignored("results/metrics.json")
     assert ignored("results/features/bottle.npy")
+    # ADR-015: clean sweep outputs and reports are committed, exploratory ones never.
+    assert not ignored("results/sweeps/sanity_anomalydino_448/results/mvtec_ad/bottle/default/k1_seed0.json")
+    assert not ignored("results/sweeps/sanity_anomalydino_448/progress.jsonl")
+    assert not ignored("results/reports/sanity_anomalydino_448.md")
+    assert ignored("results/sweeps/smoke-exploratory/progress.jsonl")
+    assert ignored("results/reports/sanity_anomalydino_448-exploratory.md")
+    assert ignored("results/mlflow/mlflow.db")
 
 
 # ------------------------------------------- dirty trees (ADR-012)

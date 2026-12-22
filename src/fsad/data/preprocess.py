@@ -5,6 +5,10 @@ Three jobs:
 1. **Load** an image as 3-channel RGB. MVTec AD ships *grid*, *screw* and
    *zipper* as single-channel images (``docs/datasets.md`` §1.1); both DINOv2
    and WideResNet-50 expect three channels, so a single channel is replicated.
+   The decoder is a config field: ``pil`` (ours, the default in every config)
+   or ``opencv``, AnomalyDINO's ``cv2.imread(path, IMREAD_COLOR)`` then BGR to
+   RGB (``src/detection.py:89,150`` at dd35b0f). The second exists for the
+   sanity check's controlled experiments (ADR-014, docs/sanity_check.md).
 2. **Resize and normalise** for the backbone, driven entirely by config.
 3. **Remember the native size**, so an anomaly map produced at network
    resolution can be mapped back to the ground-truth mask's resolution, which is
@@ -28,6 +32,7 @@ from typing import Any, Literal, Mapping
 import numpy as np
 
 __all__ = [
+    "DECODERS",
     "IMAGENET_MEAN",
     "IMAGENET_STD",
     "PreprocessConfig",
@@ -45,6 +50,9 @@ __all__ = [
 #: AnomalyDINO.
 IMAGENET_MEAN: tuple[float, float, float] = (0.485, 0.456, 0.406)
 IMAGENET_STD: tuple[float, float, float] = (0.229, 0.224, 0.225)
+
+#: Image decoders :func:`load_rgb` offers.
+DECODERS: tuple[str, ...] = ("pil", "opencv")
 
 #: PIL modes that carry a single intensity channel.
 _GRAYSCALE_MODES = frozenset({"1", "L", "LA", "I", "I;16", "F"})
@@ -65,8 +73,12 @@ class PreprocessConfig:
     interpolation: Literal["bicubic", "bilinear"]
     mean: tuple[float, float, float]
     std: tuple[float, float, float]
+    decoder: Literal["pil", "opencv"]
+    """How image files are decoded; see :func:`load_rgb`."""
 
     def __post_init__(self) -> None:
+        if self.decoder not in DECODERS:
+            raise ValueError(f"decoder must be one of {DECODERS}, got {self.decoder!r}")
         if self.resize_mode not in ("smaller_edge", "square"):
             raise ValueError(f"resize_mode must be smaller_edge or square, got {self.resize_mode!r}")
         if self.interpolation not in ("bicubic", "bilinear"):
@@ -93,6 +105,7 @@ class PreprocessConfig:
             interpolation=cfg["interpolation"],
             mean=tuple(float(x) for x in cfg["mean"]),  # type: ignore[arg-type]
             std=tuple(float(x) for x in cfg["std"]),  # type: ignore[arg-type]
+            decoder=cfg["decoder"],
         )
 
     @classmethod
@@ -122,19 +135,34 @@ class PreprocessedImage:
     info: PreprocessInfo
 
 
-def load_rgb(path: Path | str) -> tuple[np.ndarray, bool]:
+def load_rgb(path: Path | str, *, decoder: str) -> tuple[np.ndarray, bool]:
     """Load an image as ``(height, width, 3)`` uint8 RGB.
 
     Returns ``(array, was_grayscale)``. A single-channel image is replicated into
     three identical channels, which is what PIL's ``convert("RGB")`` does for
     mode ``L``; this keeps the intensity unchanged rather than inventing colour.
+
+    ``decoder``: ``pil`` decodes with PIL's ``convert("RGB")``; ``opencv`` with
+    ``cv2.imread(path, cv2.IMREAD_COLOR)`` and ``COLOR_BGR2RGB``, as AnomalyDINO
+    does. ``was_grayscale`` comes from the file's PIL mode either way (a header
+    read). For 8-bit RGB and grayscale PNGs, such as MVTec AD's, the two give
+    identical arrays (tested); for JPEGs they may differ slightly.
     """
     from PIL import Image
 
+    if decoder not in DECODERS:
+        raise ValueError(f"decoder must be one of {DECODERS}, got {decoder!r}")
     with Image.open(path) as img:
         was_grayscale = img.mode in _GRAYSCALE_MODES
-        rgb = img.convert("RGB")
-        return np.asarray(rgb, dtype=np.uint8).copy(), was_grayscale
+        if decoder == "pil":
+            rgb = img.convert("RGB")
+            return np.asarray(rgb, dtype=np.uint8).copy(), was_grayscale
+    import cv2
+
+    bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise ValueError(f"OpenCV could not decode {path}")
+    return np.ascontiguousarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)), was_grayscale
 
 
 def load_mask(path: Path | str) -> np.ndarray:
@@ -172,7 +200,7 @@ def target_size(original: tuple[int, int], cfg: PreprocessConfig) -> tuple[int, 
 
 def preprocess(path: Path | str, cfg: PreprocessConfig) -> PreprocessedImage:
     """Load, convert to RGB, resize, and normalise one image."""
-    rgb, was_grayscale = load_rgb(path)
+    rgb, was_grayscale = load_rgb(path, decoder=cfg.decoder)
     return preprocess_rgb(rgb, cfg, was_grayscale=was_grayscale)
 
 

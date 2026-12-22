@@ -25,8 +25,17 @@ from fsad.data.sampling import SUPPORT_STRATEGIES, make_strategy
 from fsad.features.augment import ANOMALYDINO_ANGLES
 from fsad.features.policy import resolve_masking, resolve_rotation
 from fsad.models.patch_knn import DetectorConfig, check_convention
-from fsad.pipeline import PURPOSES, ResultsExistError, run_fewshot
-from fsad.utils.provenance import DirtyTreeError, repo_root
+from fsad.features.backbones import load_extractor
+from fsad.pipeline import (
+    PURPOSES,
+    FeatureContext,
+    ResultsExistError,
+    execute_run,
+    load_config,
+    prepare_run,
+    run_fewshot,
+)
+from fsad.utils.provenance import DirtyTreeError, repo_root, run_provenance
 from tests.test_features import FakeViT
 
 ROOT = repo_root()
@@ -257,6 +266,44 @@ def test_unknown_purpose_refused(env):
         run_fewshot(cfg_path, exploratory=True)
 
 
+def _prepare(path):
+    path, cfg = load_config(path)
+    return prepare_run(cfg, path, exploratory=True)
+
+
+def test_runs_share_one_feature_context(env):
+    """One backbone load and one extraction serve every run with the same feature key."""
+    loads = []
+
+    def factory():
+        loads.append(1)
+        return load_extractor("wide_resnet50_2", pretrained=False, options={
+            "layers": ["layer2", "layer3"], "patchsize": 3,
+            "pretrain_embed_dimension": 1024, "target_embed_dimension": 1024})
+
+    prov = run_provenance(exploratory=True)
+    runs = [_prepare(_run_config(env, "wrn50_256.yaml", k=k, seed=s))
+            for k, s in ((1, 1000), (2, 1001))]
+    assert runs[0].feature_key == runs[1].feature_key
+    ctx = FeatureContext(runs[0], prov, get_extractor=factory)
+    first, second = (json.loads(execute_run(r, ctx, prov).read_text()) for r in runs)
+    assert len(loads) == 1
+    assert first["feature_cache"]["built_this_run"] is True
+    assert second["feature_cache"]["built_this_run"] is False and second["timing_s"]["features"] == 0.0
+    assert first["sweep"] is None and first["schema_version"] == 3
+    assert ctx.directories == {Path(first["feature_cache"]["directory"])}
+
+
+def test_prepare_writes_nothing_and_refuses_a_foreign_context(env):
+    prov = run_provenance(exploratory=True)
+    a = _prepare(_run_config(env, "wrn50_256.yaml"))
+    b = _prepare(_run_config(env, "wrn50_256.yaml", category="grid"))
+    for d in ("manifests", "features", "runs"):
+        assert not (env["tmp"] / d).exists()
+    with pytest.raises(ValueError, match="feature context"):
+        execute_run(b, FeatureContext(a, prov), prov)
+
+
 def test_results_are_never_overwritten(env):
     cfg = _run_config(env, "wrn50_256.yaml")
     run_fewshot(cfg, exploratory=True)
@@ -306,6 +353,19 @@ def test_shipped_configs_parse_and_are_consistent(name):
                              rotation=rot.applied)
 
 
+def test_every_shipped_config_keeps_our_decoder_and_pca_solver():
+    """The AnomalyDINO switches (ADR-014) are for controlled experiments only;
+    no shipped config turns them on."""
+    for path in sorted((ROOT / "configs").rglob("*.yaml")):
+        doc = yaml.safe_load(path.read_text()) or {}
+        pre = doc.get("preprocess") or (doc.get("features") or {}).get("preprocess")
+        if pre is not None:
+            assert pre["decoder"] == "pil", path
+        masking = (doc.get("features") or {}).get("masking")
+        if masking is not None:
+            assert (masking["pca_solver"], masking["pca_random_state"]) == ("full", None), path
+
+
 def test_reference_config_uses_anomalydino_conventions():
     cfg = _shipped("dinov2_vits14_448.yaml")
     d = cfg["detector"]
@@ -313,7 +373,9 @@ def test_reference_config_uses_anomalydino_conventions():
     assert (d["convention"], d["masking"]) == ("anomalydino", "anomalydino_table")
     assert cfg["augmentation"]["rotation"] == "none" and cfg["features"]["cache_dtype"] == "float16"
     assert cfg["features"]["masking"] == {"threshold": 10, "kernel_size": 3, "border": 0.2,
-                                          "center_keep_fraction": 0.35}
+                                          "center_keep_fraction": 0.35,
+                                          "pca_solver": "full", "pca_random_state": None}
+    assert cfg["features"]["preprocess"]["decoder"] == "pil"
     data = yaml.safe_load((ROOT / "configs" / "data.yaml").read_text())
     assert cfg["features"]["preprocess"] == data["preprocess"]
 

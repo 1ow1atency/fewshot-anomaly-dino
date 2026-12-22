@@ -11,9 +11,9 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-014 are Decided; where one was
-first drafted as a proposal, its status line says so. **As of 2026-12-22 every
-entry is Decided.**
+built on it without a decision. ADR-001 to ADR-015 are Decided; where one was
+first drafted as a proposal, its status line says so. ADR-015 was approved on
+2026-12-23. **As of 2026-12-23 every entry is Decided.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -35,6 +35,97 @@ run or reported, the constraint is repeated in
 | ADR-012 | Committed manifests; dirty-tree output never backs a reported result | **Decided** |
 | ADR-013 | Backbone weights: sources, pins and licences | **Decided** |
 | ADR-014 | Patch-kNN conventions, augmentation, and deviations from AnomalyDINO / PatchCore | **Decided** |
+| ADR-015 | Sweep outputs are committed; one sweep directory, one commit; resume rules | **Decided** |
+
+---
+
+## ADR-015 — Sweep outputs are committed; one sweep directory, one commit
+
+**Status: Decided** (Ali Ekram, 2026-12-23, in the review of PR #8; approved as
+proposed). Drafted by Claude with the sweep runner in Phase 4b.
+
+**Decision.**
+
+- **Clean sweep outputs are committed.** Two kinds of output are tracked by git:
+  - **`results/sweeps/<name>/`:**
+    - `sweep.json`;
+    - the generated per-run configs;
+    - one results JSON per run;
+    - `progress.jsonl`;
+    - one `environment/<utc>.json` per Kaggle session.
+  - **`results/reports/`:** the sanity comparison reports and their
+    machine-readable verdicts (`<sweep>.json`), which gate a later stage
+    (`requires_passed`).
+
+  These are small text files. They are the evidence that rule 1 of
+  [CLAUDE.md](../CLAUDE.md) asks for.
+- **Exploratory output is never committed.** It goes to `<name>-exploratory/`
+  and `*-exploratory*` reports, which `.gitignore` excludes. The paths are
+  chosen by `--exploratory` alone, so the two kinds can never share a file.
+- **Large or duplicate output stays ignored.** Feature caches, fitted scorers
+  and the MLflow store (`results/mlflow`) are not tracked.
+- **The dirty check ignores these directories.** `git_is_dirty` skips
+  `results/sweeps/` and `results/reports/` as well as `results/manifests/`
+  (`DIRTY_CHECK_EXCLUDES`). A sweep writes them into the clone while it runs.
+  Without the exclusion, the first results file would make every later run of
+  the same sweep look dirty. Any other change still counts.
+- **One sweep directory holds one sweep definition run at one commit.** The
+  following rules apply:
+  - `sweep.json` records the sweep file's SHA-256, the commit, the exploratory
+    flag and the number of runs. A restart that differs in any of these is
+    refused.
+  - The runner re-checks the commit before each run. A HEAD that moved mid-sweep
+    stops the sweep.
+  - Fixing a bug therefore means a new tag and a new sweep name, or moving the
+    old directory away after checking it. It never means mixing commits in one
+    directory.
+- **Resume trusts only files that pass every check.** A run is skipped only if
+  its results file matches all of the following:
+  - schema version, purpose, dataset, category, k and seed;
+  - the generated config's SHA-256;
+  - the commit and the exploratory flag;
+  - the sweep name and variant.
+
+  The file must also hold an image AUROC. The generated config on disk must
+  equal what the sweep generates. A file that fails any check stops the sweep
+  and is listed; it is never overwritten.
+- **The sweep stops on the first failed run.** A failure in one cell usually
+  means a fault that affects the rest. A grid with a hole cannot pass the
+  sanity criterion anyway. A fixed rerun resumes where the sweep stopped.
+- **Real runs are made at a pushed tag, and results come back by pull request**
+  ([kaggle_workflow.md](kaggle_workflow.md)). The notebook refuses a branch
+  checkout or a dirty clone (`scripts/kaggle_env.py check-clone`).
+- **MLflow is an optional mirror, off by default.** It uses a local SQLite store
+  under `results/mlflow`, because MLflow 3.x refuses the plain file store unless
+  `MLFLOW_ALLOW_FILE_STORE` is set. The JSON files are the record; MLflow is for
+  browsing.
+
+**What forced it.**
+
+- A Kaggle session has a time limit. The full sanity grid (15 categories × 5 k ×
+  3 runs = 225 runs) has to survive a restart without redoing or silently mixing
+  work.
+- Kaggle notebook outputs are neither durable nor reviewable in a pull request.
+  ADR-012 already committed manifests for this reason, but its whitelist stopped
+  at manifests. This entry extends it to the files that hold the numbers.
+
+**What it commits us to.**
+
+- `results/` grows by a few hundred small JSON and YAML files per sweep.
+- A tag is never moved once results exist for it.
+- An aggregate over a sweep always names exactly one commit.
+- ADR-012's "only manifests" bullet is amended by this entry.
+
+**Alternatives considered.**
+
+- *Keep results only in Kaggle outputs, or in MLflow:* not durable and not
+  reviewable, and a reader could not check a number against its file.
+- *Allow several commits in one sweep directory and record the commit per run:*
+  the aggregate would mix code versions, which is exactly what the dirty-tree
+  rule exists to prevent.
+- *Skip a failed run and continue:* this saves GPU time when a failure is truly
+  local. But it produces a holed grid that reads as nearly done. Stopping makes
+  the fault visible at once.
 
 ---
 
@@ -188,6 +279,22 @@ disk quota checked first; neither has been verified.
   the largest slice ends at image 48, and the smallest `train/good` pool
   (toothbrush) holds 60.
 
+**Switches for controlled experiments** (added 2026-12-23, before any
+sanity run). The two remaining differences that can affect a sanity value can
+each be switched to AnomalyDINO's behaviour:
+
+- `features.preprocess.decoder: pil | opencv`;
+- `features.masking.pca_solver: full | randomized`, with
+  `pca_random_state`, an int required with `randomized`.
+
+Every shipped config keeps `pil` and `full`, and a test enforces this. Both
+switches enter the feature-cache fingerprint. They exist only so that a
+sanity-check FAIL can be investigated by changing exactly one deviation on DEV
+(docs/sanity_check.md, "Explained deviations"). AnomalyDINO's randomized PCA is
+unseeded; ours takes a seed so a re-run is identical (CLAUDE.md §3), which
+makes it one draw of the same algorithm. They were added before Stage A so that
+a controlled experiment runs the same code as the stage it explains.
+
 **Not verified.** AnomalyDINO decodes with OpenCV
 (`cv2.imread(..., IMREAD_COLOR)`, then BGR to RGB, `src/detection.py:89,150`).
 For VisA's JPEGs the two decoders may differ by a level or so on some pixels.
@@ -328,7 +435,8 @@ and its `pool_sha256` fingerprints the pool they were drawn from.
   unless the notebook edits code. Notebooks stay thin runners with no logic
   (CLAUDE.md §7), so if a real run reports a dirty tree, something is wrong:
   stop and investigate. Do not rerun it as exploratory.
-- **Only manifests.** The whitelist covers `results/manifests/` and nothing
+- **Only manifests.** *(Amended by ADR-015: clean sweep outputs and sanity
+  reports are committed too.)* The whitelist covers `results/manifests/` and nothing
   else. Features, scorers, metrics files and figures stay ignored; this decision
   does not make `results/` a place to commit outputs.
 

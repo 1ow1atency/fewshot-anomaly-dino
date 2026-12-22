@@ -91,6 +91,20 @@ def test_writing_manifests_does_not_dirty_the_tree(clean_repo):
     assert git_is_dirty(cwd=clean_repo) is False
 
 
+@pytest.mark.parametrize("rel", ["results/sweeps/s/results/mvtec_ad/bottle/default/k1_seed0.json",
+                                 "results/sweeps/s/progress.jsonl", "results/reports/s.md"])
+def test_writing_sweep_outputs_does_not_dirty_the_tree(clean_repo, rel):
+    """ADR-015: sweep outputs and reports are committed, and a sweep writes them
+    as it goes; they must not make the next run of the same sweep look dirty."""
+    (clean_repo / ".gitignore").write_text(
+        "results/*\n!results/README.md\n!results/manifests/\n!results/sweeps/\n!results/reports/\n")
+    _git(clean_repo, "commit", "-qam", "ignore rules")
+    path = clean_repo / rel
+    path.parent.mkdir(parents=True)
+    path.write_text("{}")
+    assert git_is_dirty(cwd=clean_repo) is False
+
+
 @pytest.mark.parametrize("change", ["edit", "untracked"])
 def test_code_changes_make_the_tree_dirty(clean_repo, change):
     if change == "edit":
@@ -121,3 +135,33 @@ def test_run_provenance_unknown_state_requires_exploratory(tmp_path, monkeypatch
     with pytest.raises(DirtyTreeError, match="cannot be checked"):
         run_provenance(exploratory=False, cwd=tmp_path)
     assert run_provenance(exploratory=True, cwd=tmp_path)["git_dirty"] is None
+
+
+def test_code_fingerprint_names_code_objects_and_works_shallow(tmp_path):
+    """Stage B of the sanity check compares this fingerprint with stage A's; on
+    Kaggle the clone is shallow, so only the commit's own tree may be needed."""
+    from fsad.utils.provenance import CODE_PATHS, code_fingerprint
+
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    src = tmp_path / "src_repo"
+    (src / "src").mkdir(parents=True)
+    (src / "src" / "a.py").write_text("x = 1\n")
+    (src / "docs.md").write_text("notes\n")
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+    subprocess.run(["git", "init", "-q"], cwd=src, check=True)
+    subprocess.run([*git, "add", "."], cwd=src, check=True)
+    subprocess.run([*git, "commit", "-qm", "one"], cwd=src, check=True)
+    first = code_fingerprint("HEAD", cwd=src)
+    assert set(first) == set(CODE_PATHS) and first["src"] and first["scripts"] is None
+    (src / "docs.md").write_text("more notes\n")                  # not code: same fingerprint
+    subprocess.run([*git, "commit", "-qam", "docs"], cwd=src, check=True)
+    assert code_fingerprint("HEAD", cwd=src) == first
+    (src / "src" / "a.py").write_text("x = 2\n")
+    subprocess.run([*git, "commit", "-qam", "code"], cwd=src, check=True)
+    assert code_fingerprint("HEAD", cwd=src)["src"] != first["src"]
+    shallow = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{src}", str(shallow)], check=True)
+    assert code_fingerprint("HEAD", cwd=shallow) == code_fingerprint("HEAD", cwd=src)
+    with pytest.raises(ProvenanceError):
+        code_fingerprint("0" * 40, cwd=src)

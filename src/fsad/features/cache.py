@@ -145,12 +145,15 @@ def cache_fingerprint(
             "interpolation": preprocess_cfg.interpolation,
             "mean": list(preprocess_cfg.mean),
             "std": list(preprocess_cfg.std),
+            "decoder": preprocess_cfg.decoder,
         },
         "masking": None if masking_cfg is None else {
             "threshold": masking_cfg.threshold,
             "kernel_size": masking_cfg.kernel_size,
             "border": masking_cfg.border,
             "center_keep_fraction": masking_cfg.center_keep_fraction,
+            "pca_solver": masking_cfg.pca_solver,
+            "pca_random_state": masking_cfg.pca_random_state,
         },
         "extraction_code_sha256": extraction_code_sha256(),
     }
@@ -447,7 +450,7 @@ def build_or_load_support_views(
                 )
             stack = np.load(npy)
         else:
-            rgb, was_gray = load_rgb(s.image_path)
+            rgb, was_gray = load_rgb(s.image_path, decoder=preprocess_cfg.decoder)
             flats, grids, sizes = [], set(), set()
             for view in rotated_views(rgb, angles):
                 img = preprocess_rgb(view, preprocess_cfg, was_grayscale=was_gray)

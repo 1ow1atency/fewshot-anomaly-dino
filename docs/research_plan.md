@@ -13,6 +13,12 @@
 > H1d; the backbone comparison uses one shared detector, with the
 > PatchCore-faithful scorer kept as a separately labelled baseline.
 
+> **Amended 2026-12-23** (author's review of PR #8): the AnomalyDINO sanity
+> check runs in two stages ([docs/sanity_check.md](sanity_check.md)). Stage A
+> runs on DEV only. Stage B scores the HELD-OUT test sets once, with an
+> externally fixed configuration, before any configuration selection
+> (§2.1, §2.3, §5).
+
 **Target completion: 2027-03-30** (placeholder, may change).
 Author: Ali Ekram. Drafted 2026-12-22.
 Companion to [literature_review.md](literature_review.md); the novelty claims
@@ -169,7 +175,7 @@ random, K-means medoids, greedy coreset.*
 | MVTec AD | DEV (8) | `train/good` | Support sampling; all label-free selection (K-means, coreset); feature caching |
 | MVTec AD | DEV (8) | `test` (+ masks) | **Measurement and configuration selection.** Labels read freely. See [§2.2](#22-the-honest-statement-about-mvtec-ad) |
 | MVTec AD | HELD-OUT (7) | `train/good` | Support sampling and label-free selection only |
-| MVTec AD | HELD-OUT (7) | `test` (+ masks) | **Scored once**, with the DEV-chosen config. See [§2.3](#23-within-mvtec-held-out-check) |
+| MVTec AD | HELD-OUT (7) | `test` (+ masks) | **Scored once**, with the DEV-chosen config. See [§2.3](#23-within-mvtec-held-out-check). Also scored once before that, in sanity-check stage B, with AnomalyDINO's externally fixed configuration ([§2.3](#23-within-mvtec-held-out-check), amended 2026-12-23) |
 | VisA | all (12) | `train/good` | Support sampling and label-free selection only |
 | VisA | all (12) | `test` (+ masks) | **Scored once**, with the configuration frozen and committed beforehand |
 
@@ -236,8 +242,31 @@ both halves (DEV 3:5, HELD-OUT 2:5).
   comparison, backbone, resolution, masking. Test labels are read. The winning
   strategy and configuration are chosen **here and only here**.
 - **HELD-OUT half (7 categories):** scored **once**, with the DEV-chosen
-  configuration, **before** the VisA freeze. Its test labels are not read until
-  that single run.
+  configuration, **before** the VisA freeze. Apart from sanity-check stage B
+  (below), its test labels are not read until that single run.
+
+**Amendment, 2026-12-23: the sanity check's stage B** (author's decision,
+PR #8 review).
+
+- **What stage B is.** The AnomalyDINO reproduction compares against a
+  published mean over all 15 categories ([sanity_check.md](sanity_check.md)).
+  So its stage B scores the HELD-OUT test sets.
+- **It happens once.** It uses AnomalyDINO's externally fixed configuration
+  (`configs/fewshot/anomalydino_default.yaml`). It runs **before any
+  configuration selection**, and selects nothing.
+- **It runs only after stage A passes.** Stage A runs the same check on the
+  DEV categories only, at 672, against the paper's per-category Table 6. All
+  debugging of a failure happens there, on DEV.
+- **It runs at a tagged commit.** `scripts/run_sweep.py` refuses to start
+  stage B unless stage A's verdict is a PASS for the same code.
+- **Code changes after stage B.** Any change to the code after seeing stage B's
+  results must be a documented bug fix, re-verified on DEV first (stage A
+  again), and disclosed in the report next to every affected number.
+- **Stage B informs no configuration choice.** Its held-out per-category values
+  are not used for any choice in stages 1–4.
+- **Disclosure with stage 4b.** The stage 4b held-out estimate is reported with
+  the statement that these test sets were scored once before, with a fixed
+  external configuration.
 
 **What this does and does not buy us.** It is a genuine held-out estimate *within
 one dataset* — it tests whether a configuration chosen on some categories
@@ -543,6 +572,17 @@ Runs that are **not cells of this design**, and never enter its analysis:
   Our MVTec AD numbers should land near the ones AnomalyDINO publishes for
   that setting. If they do not, the pipeline is investigated before stage 1
   is trusted. Their figures stay theirs and are never reported as ours.
+  The check runs in two stages, with a pass criterion approved before any run
+  ([sanity_check.md](sanity_check.md); amended 2026-12-23):
+  - **Stage A:** the 672 config on the 8 DEV categories, against Table 6 per
+    category.
+  - **Stage B:** only after stage A passes, the 448 config on all 15
+    categories, once, against Table 2. This is the single pre-selection scoring
+    of the HELD-OUT test sets ([§2.3](#23-within-mvtec-held-out-check)).
+  - **A FAIL triggers investigation, never tuning.** A failing value is
+    reclassified as an explained deviation only by a controlled DEV experiment
+    that switches exactly one ADR-014 deviation, as pre-registered in
+    [sanity_check.md](sanity_check.md).
 - **Baseline, alongside stage 2:** `configs/fewshot/wrn50_256_patchcore_baseline.yaml`,
   WideResNet-50 with PatchCore's own scoring.
 - **Precision check, on the first real run:**
