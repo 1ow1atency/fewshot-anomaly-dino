@@ -11,9 +11,8 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-009 are Decided; where one was
-first drafted as a proposal, its status line says so. **As of 2026-12-22 every
-entry is Decided.**
+built on it without a decision. ADR-001 to ADR-010 are Decided; where one was
+first drafted as a proposal, its status line says so. **ADR-011 is Proposed.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -31,6 +30,71 @@ run or reported, the constraint is repeated in
 | ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | **Decided** |
 | ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | **Decided** |
 | ADR-010 | Pixel metrics are computed at native ground-truth resolution | **Decided** |
+| ADR-011 | How a seed becomes a support set | Proposed |
+
+---
+
+## ADR-011 — How a seed becomes a support set
+
+**Status: Proposed by Claude, 2026-12-22. Awaiting the author's decision.**
+Implemented in [`fsad.data.sampling`](../src/fsad/data/sampling.py) so it can be
+reviewed as code; nothing has been run with it.
+
+**Context.** [research_plan.md §2.6](research_plan.md) fixes the seeds
+(`1000 … 1029`) and requires *common random numbers*: "the same candidate pool
+ordering feeds every strategy at a given seed". It does not say how a seed
+becomes an ordering. That mapping decides which images every reported support
+set contains, so it is recorded here rather than left implicit in code.
+
+**Proposed decision.**
+
+1. **Pool.** The category's `train/good` images, sorted by relative path, so
+   the result does not depend on the order a filesystem lists files in.
+2. **Candidate order.** A permutation of the pool from
+   `SeedSequence([seed, h(dataset), h(category), h("order")])`, where `h` is the
+   first 8 bytes of SHA-256, big-endian. It is computed as the stable argsort of
+   `PCG64(...).random_raw(n)`.
+3. **Shared across strategies, not across categories.** The dataset and
+   category are mixed into the entropy and the strategy is not, so every
+   strategy at a given seed sees the same order (CRN), while seed 1000 for
+   *bottle* is unrelated to seed 1000 for *cable*.
+4. **`k` is not mixed in.** The random strategy takes the first `k` candidates,
+   so at one seed the 1-shot support is contained in the 2-shot support, which is
+   contained in the 4-shot support, and so on. Comparisons across `k` become
+   paired too.
+5. **Strategy randomness** (k-means++ initialisation, coreset start point) comes
+   from a separate stream, `h("strategy")`, so a strategy that consumes random
+   numbers cannot change the order the others see.
+
+**Why each part.**
+
+- *Raw bitstream, not `Generator.permutation`.* NumPy's stability policy
+  (NEP 19) guarantees the PCG64 bitstream and `SeedSequence`, but explicitly
+  not the algorithms behind `Generator` methods, which may change between
+  releases. An upgrade that changed `permutation` would silently change every
+  support set. Sorting raw 64-bit draws depends only on the guaranteed part. A
+  golden test (`test_golden_candidate_order`) pins the output.
+- *SHA-256, not `hash()`.* Python salts `hash()` per process, so seeds would
+  not reproduce between sessions.
+- *Category in the entropy.* Without it, the same seed would pick the same
+  *positions* in every category's sorted pool. Draws would then be correlated
+  across categories. The analysis assumes they are not: plan §4.1 models draws
+  as a `(1 | category:draw)` random effect nested in category, and §4.2's
+  bootstrap resamples categories as independent units.
+- *Nesting across k.* It costs nothing, and it makes "does adding shots help?"
+  a within-draw question instead of a between-draw one.
+
+**Commits us to.** Every manifest records the scheme (`seed_scheme`) and the
+NumPy version. A manifest that already exists for a
+`(dataset, category, k, strategy, seed)` must agree with a redraw. If it does
+not (`ManifestConflictError`), the cause is investigated and the old manifest is
+never silently overwritten. Changing this scheme after any result is reported
+invalidates the comparison with earlier draws and requires a new ADR.
+
+**Alternatives considered.** *One global RNG per run*: the order would depend on
+which categories ran first. *Independent draws per `k`*: also valid, but it
+throws away the pairing across `k` for no benefit. *Seed-only entropy*: rejected
+for the cross-category correlation described above.
 
 ---
 
