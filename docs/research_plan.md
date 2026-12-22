@@ -323,6 +323,22 @@ A run that cannot write its manifest fails rather than proceeding.
 | Latency (ms/image) | system | Reference config, batch=1, after warm-up, median of 100 |
 | Peak GPU memory (MB) | system | `torch.cuda.max_memory_allocated`, per config |
 
+**At what resolution.** Pixel AUROC and AUPRO are computed at the **native
+ground-truth resolution**: the anomaly map is upsampled to the mask and the mask
+is never resized. Recorded as
+[ADR-010](decisions.md#adr-010--pixel-metrics-are-computed-at-native-ground-truth-resolution),
+configured by `eval.pixel_metric_resolution` in
+[configs/eval.yaml](../configs/eval.yaml). Neither PatchCore nor AnomalyDINO
+*states* the resolution it scores at, but their code settles it: **AnomalyDINO
+already evaluates at native resolution**, while PatchCore scores at 224x224 with
+the masks resized and cropped alongside the images. The resolution is therefore
+stated in every pixel-metric table rather than assumed.
+
+A secondary `patchcore_224` setting reproduces PatchCore's geometry for baseline
+sanity checks only, always labelled as such. Note that **PatchCore's repository
+contains no PRO implementation at all**, so no AUPRO comparison against it is
+like-for-like.
+
 **Why pixel metrics are not computed everywhere.** AUPRO requires per-region
 overlap at many thresholds and is far more expensive than image AUROC. Computing
 it on all ~17k cells would likely dominate total cost for a secondary endpoint.

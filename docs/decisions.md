@@ -11,8 +11,9 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. **As of 2026-12-22 every entry is Decided**;
-where an entry was first drafted as a proposal, its status line says so.
+built on it without a decision. ADR-001 to ADR-009 are Decided; where one was
+first drafted as a proposal, its status line says so. **As of 2026-12-22 every
+entry is Decided.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -29,6 +30,167 @@ run or reported, the constraint is repeated in
 | ADR-007 | N = 30 support draws in stage 1, not 50 | **Decided** |
 | ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | **Decided** |
 | ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | **Decided** |
+| ADR-010 | Pixel metrics are computed at native ground-truth resolution | **Decided** |
+
+---
+
+## ADR-010 — Pixel metrics are computed at native ground-truth resolution
+
+**Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, approved with
+the amendment in *Primary and secondary settings* below, after the official
+implementations were checked).
+
+**Decision.** Pixel AUROC and AUPRO are computed at the **ground-truth mask's own
+resolution**. The anomaly map is bilinearly upsampled to the mask; **the mask is
+never resized**. Config key `eval.pixel_metric_resolution`, default `native`
+([configs/eval.yaml](../configs/eval.yaml)), implemented in
+`fsad.eval.resolution.prepare_pixel_metric_inputs`. An integer value resizes both
+to that square instead, for sensitivity checks only.
+
+**Why.** Four reasons, strongest first.
+
+1. **The official scorer requires it.** MVTec's evaluation README states that
+   anomaly maps "must contain real-valued anomaly scores and their size must
+   match the one of the original dataset images". `native` is therefore the only
+   setting whose numbers can be checked directly against the official tool —
+   which matters, because that tool is the reference this project's AUPRO is
+   pinned to (see `tests/test_metrics.py` and
+   [datasets.md §1.7](datasets.md#17-metric-detail-from-the-official-scorer)).
+
+2. **Downsampling a mask deletes regions, and AUPRO counts regions.** A 2x2
+   defect in a 256x256 mask disappears entirely under nearest-neighbour
+   reduction to 16x16. It does not become a blurred region contributing a low
+   overlap — it leaves the denominator, and the score goes *up*. AUPRO exists
+   precisely to stop a detector being rewarded for ignoring small defects, so a
+   preprocessing step that removes small defects defeats the metric. This is
+   demonstrated, not asserted: `test_resizing_masks_warns_when_regions_disappear`
+   constructs the case, and the helper warns with the count whenever it happens.
+
+3. **AnomalyDINO's own code already does this.** See *What the official code
+   does* below. The method this project builds on evaluates at native
+   resolution, so `native` is continuity with it, not a departure. PatchCore's
+   code does something else, and that convention is available as a secondary
+   setting rather than adopted as the default.
+
+4. **Cost is already bounded.** [research_plan.md §3.1](research_plan.md#31-metrics)
+   restricts pixel metrics to reference-config cells and the frozen VisA run, so
+   native resolution applies to a small fraction of the ~19,440 cells. The
+   expensive part of AUPRO is the threshold sweep, not the pixel count, and
+   `pixel_auroc` holds 1 MiB regardless of resolution. Native costs roughly 16x
+   the pixels of a 256x256 evaluation on a 1024x1024 category, on a job already
+   scoped to run a handful of times.
+
+**The cost we accept.** Upsampling blurs region boundaries, so a *perfect* coarse
+prediction cannot score exactly 1.0: a map marking precisely the right block
+reaches about 0.998 AUPRO, not 1.000 (`test_prepared_inputs_feed_the_metrics`).
+This is a real penalty, and a coarse-grid method pays more of it than a
+fine-grid one. It is accepted because it is **uniform and small** — every method
+pays it in proportion to its output resolution, which is a genuine property of
+the method, not an artefact. Mask downsampling, by contrast, is not uniform: it
+biases comparisons in favour of detectors that miss small defects. A small
+honest penalty beats a bias.
+
+### What the official code does
+
+The papers do not state their evaluation resolution — **neither PatchCore nor
+AnomalyDINO states it in the text**, and both describe only bilinear upsampling
+with Gaussian smoothing at sigma = 4 (PatchCore §3.3, AnomalyDINO §3.1).
+PatchCore's "to match the original input resolution" is ambiguous between the
+network input and the dataset image. The repositories settle it. Both were read
+at the `main` branch on 2026-12-22.
+
+**AnomalyDINO — [`dammsi/AnomalyDINO`](https://github.com/dammsi/AnomalyDINO) —
+evaluates at native original resolution.**
+
+| What | Where |
+|---|---|
+| Test image read at original resolution, `cv2.imread`, no resize | `src/detection.py:150` |
+| The 448/672 resize happens **only** inside `prepare_image`, on the network tensor, and does not touch the loaded image | `src/backbones.py:106-109` (`Resize(smaller_edge_size, BICUBIC, antialias=True)`) |
+| Anomaly map upsampled to `image_test.shape`, i.e. the original image; the comment calls these "full resolution" tiffs | `src/detection.py:190,193` |
+| `dists2map`: `cv2.resize(..., INTER_LINEAR)` then `gaussian_filter(sigma=4)` | `src/utils.py:53-58` |
+| Ground-truth mask loaded **unresized** | `src/post_eval.py:334` (`np.asarray(Image.open(gt_name))`) |
+| Masks binarised as any non-zero | `src/post_eval.py:351` (`(ground_truth > 0)`) |
+| Anomaly-free images get a zero map at prediction shape | `src/post_eval.py:336` |
+| PRO: a vendored copy of MVTec's official `compute_pro`, 8-connectivity | `src/post_eval.py:182-310` |
+| AUPRO integration limit 0.3 | `src/post_eval.py:317,451`; `run_anomalydino.py:181` |
+
+So the primary comparison for this project needs no special setting: AnomalyDINO
+already scores the way ADR-010 specifies.
+
+**PatchCore — [`amazon-science/patchcore-inspection`](https://github.com/amazon-science/patchcore-inspection) —
+evaluates at 224x224, and resizes the masks.**
+
+| What | Where |
+|---|---|
+| Defaults `resize=256`, `imagesize=224` | `src/patchcore/datasets/mvtec.py:45-46` |
+| **The mask gets the same geometric transform as the image**: `Resize(256)` then `CenterCrop(224)` then `ToTensor()` | `src/patchcore/datasets/mvtec.py:74-80` (image), `82-87` (mask) |
+| `transforms.Resize` defaults to **bilinear**, so mask boundaries become fractional | torchvision default, applied at `mvtec.py:83` |
+| Masks then passed as `ground_truth_masks.astype(int)` — truncation toward zero, on values `ToTensor` put in `[0, 1]`, so **only pixels interpolating to exactly 1.0 count as anomalous** | `src/patchcore/metrics.py:48,51` |
+| Anomaly map upsampled to the **network input**, not the dataset image: `RescaleSegmentor(target_size=input_shape[-2:])` = 224x224 | `src/patchcore/patchcore.py:73-74` |
+| Bilinear, `align_corners=False`, then Gaussian sigma=4 | `src/patchcore/common.py:190,199-201` |
+| Two different pixel AUROCs are reported: over **all** test images and over **only anomalous** ones | `bin/run_patchcore.py:181-196` (`full_pixel_auroc`, `anomaly_pixel_auroc`) |
+
+Two consequences bound what any comparison against PatchCore's pixel numbers can
+mean, both measured here rather than assumed:
+
+1. **The centre crop discards the image border.** A 256-resize into a 224 centre
+   crop drops 16 pixels on each edge, about 12.5% of each axis. On a 1024x1024
+   MVTec category that is the outer 64 original pixels: a defect lying there is
+   removed from the evaluation outright. Verified in
+   `test_patchcore_convention_discards_the_image_border`.
+2. **Thin regions disappear; solid ones mostly survive.** The mask is reduced to
+   the 256 grid before cropping, so a defect thinner than the reduction factor
+   vanishes: a 2x60 line in a 1024x1024 mask leaves **zero** surviving pixels,
+   and a 5x5 blob in a 900x900 mask leaves one. Solid blocks, by contrast, keep
+   roughly their area scaled by `(256 / side)^2` — measured ratios 0.95 to 1.01
+   across the 700, 840, 900, 1000 and 1024 side lengths MVTec actually uses. So
+   this is not a uniform erosion of every boundary, which an earlier draft of
+   this entry wrongly claimed; it is the loss of *small and thin* regions
+   specifically. That is the worse failure for AUPRO, which weights every region
+   equally, so a vanished thin scratch leaves the denominator entirely.
+
+**PRO is not implemented in PatchCore's repository at all.** The comments at
+`bin/run_patchcore.py:181` and `:187` read "Compute PRO score & PW Auroc", but
+both call `compute_pixelwise_retrieval_metrics`, which returns AUROC, FPR, TPR
+and an F1-optimal threshold and nothing else (`src/patchcore/metrics.py:28-76`).
+There is no PRO or AUPRO code in the repository. **PatchCore's published PRO
+numbers therefore cannot be reproduced from its public code**, and this project
+should not present any AUPRO comparison against PatchCore as like-for-like.
+
+### Primary and secondary settings (author's amendment, 2026-12-22)
+
+- **`native` is the primary setting for all of this project's results.** Every
+  reported pixel AUROC and AUPRO uses it.
+- **A secondary "literature convention" setting may be computed only for
+  baseline sanity checks against published numbers, and must always be labelled
+  as such.** It is implemented as `eval.pixel_metric_resolution:
+  patchcore_224`, reproducing PatchCore's geometry — resize 256, centre-crop
+  224, masks included, with the `>= 1` truncation — in
+  `fsad.eval.resolution`. Using it emits a warning naming it a
+  literature-convention run, so the label reaches the log rather than depending
+  on someone remembering.
+- No equivalent setting is needed for AnomalyDINO: its convention **is**
+  `native`.
+- A bare integer resolution remains available as a sensitivity-check escape
+  hatch, also never a headline number.
+
+**Commits us to.**
+
+- Stating the evaluation resolution in **every** table that reports pixel AUROC
+  or AUPRO, since neither paper states its own.
+- Labelling any `patchcore_224` or integer run as a sanity check in the same
+  table cell, never silently mixing it with primary results.
+- Not presenting any AUPRO comparison against PatchCore as like-for-like, since
+  its repository contains no PRO implementation.
+- Recording, when comparing pixel AUROC against PatchCore, **which** of its two
+  pixel AUROCs is being quoted.
+- These join the comparability caveats already in
+  [research_plan.md §3.3](research_plan.md#33-comparability-caveats-carried-from-the-literature-review).
+
+**Still open, deliberately.** The Gaussian smoothing both papers apply before
+scoring (sigma = 4) is part of *producing* the map, not of scoring it, and is not
+settled here. It belongs with the scorer configuration and should get its own
+decision once the pipeline exists.
 
 ---
 
