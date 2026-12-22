@@ -38,10 +38,11 @@ GIT_COMMIT_ENV = "FSAD_GIT_COMMIT"
 
 
 #: Paths a run writes into the repository itself, and which are therefore not
-#: evidence that the *code* differs from the commit. Support manifests are
-#: tracked (ADR-012), so without this exclusion the first manifest a run writes
-#: would mark the tree dirty and every later draw in that run would be refused.
-DIRTY_CHECK_EXCLUDES: tuple[str, ...] = ("results/manifests",)
+#: evidence that the *code* differs from the commit. Support manifests (ADR-012),
+#: sweep outputs and reports (ADR-015) are committed, so git does not ignore
+#: them; without this exclusion the first file a run wrote would mark the tree
+#: dirty and every later run would be refused.
+DIRTY_CHECK_EXCLUDES: tuple[str, ...] = ("results/manifests", "results/sweeps", "results/reports")
 
 
 class ProvenanceError(RuntimeError):

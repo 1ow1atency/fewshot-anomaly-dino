@@ -1,0 +1,44 @@
+# SANITY CHECK: the grid behind the "AnomalyDINO-S (448)" rows of AnomalyDINO's
+# MVTec AD few-shot table (arXiv 2405.14529v3, Table 2, p. 6). Not part of the
+# research plan; its results never enter an experiment aggregate
+# (fsad.eval.aggregate, purpose rule).
+#
+# 15 categories x k in {1, 2, 4, 8, 16} x run index {0, 1, 2} = 225 runs. The
+# base config uses AnomalyDINO's slice selection: run index r takes the train/good
+# file names [r*k:(r+1)*k] (their src/detection.py:76; ADR-011 amendment).
+#
+# Compare the results with docs/sanity_check.md (pre-registered criterion) by
+#   python scripts/compare_sanity.py --sweep sweeps/sanity_anomalydino_448.yaml
+#
+# 672 is NOT in this sweep, for disk: its float32 cache is 3.54 MB per MVTec image
+# (48 x 48 x 384 x 4 bytes), 18.9 GB over all 5,354 images, against 8.4 GB at 448
+# (configs/fewshot/anomalydino_default_672.yaml, ADR-014). Add it as its own sweep
+# once the 448 sweep has passed and the Kaggle disk has been checked.
+
+sweep_version: 1
+name: sanity_anomalydino_448
+purpose: sanity_check
+base_config: configs/fewshot/anomalydino_default.yaml
+dataset: mvtec
+categories: [bottle, cable, capsule, carpet, grid, hazelnut, leather, metal_nut, pill,
+             screw, tile, toothbrush, transistor, wood, zipper]
+k: [1, 2, 4, 8, 16]
+seeds: [0, 1, 2]          # AnomalyDINO run indices (support.strategy: anomalydino_slice)
+overrides: {}
+variants:
+  - name: default
+    overrides: {}
+
+disk:
+  # A cap on the feature cache that must fit at once. With clearing on, that is
+  # the largest single category; `scripts/run_sweep.py --dry-run` prints the
+  # estimate. The sweep also refuses to start if the estimate exceeds free space.
+  max_cache_gb: 10
+  clear_category_cache: true
+
+mlflow:
+  enabled: false
+  tracking_dir: results/mlflow
+
+output:
+  sweep_root: results/sweeps

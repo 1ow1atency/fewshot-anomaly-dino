@@ -1,0 +1,48 @@
+# PRECISION CHECK (ADR-014, item 9): what the float16 feature cache changes,
+# against float32, with everything else held fixed. Not part of the research
+# plan; its results never enter an experiment aggregate.
+#
+# Both variants use the reference configuration (configs/fewshot/
+# dinov2_vits14_448.yaml) through its float32 twin, so they are identical apart
+# from features.cache_dtype (tests/test_sweep.py checks this). They draw the
+# same supports: the draw depends on dataset, category, k and seed only
+# (ADR-011), never on the dtype.
+#
+# Category: screw. The rule, fixed before any run and using no test labels:
+# among the DEV categories (configs/splits/mvtec_dev_heldout.yaml; the held-out
+# ones are never used for checks that inform a decision), take the one with the
+# most test images, so the per-image float16-vs-float32 score differences rest
+# on the most pairs. screw has 160 test images (MVTEC_EXPECTED in
+# src/fsad/data/expected_counts.py); the next is capsule with 132. screw is also
+# single-channel and masked in AnomalyDINO's table, so both code paths are on.
+#
+# The decision this informs (keep float16 or not) should rest first on the
+# per-image score differences, which use no labels. Metric differences are
+# reported beside them.
+
+sweep_version: 1
+name: precision_check
+purpose: precision_check
+base_config: configs/fewshot/dinov2_vits14_448_float32.yaml
+dataset: mvtec
+categories: [screw]
+k: [1, 2, 4, 8, 16]
+seeds: [1000, 1001, 1002]
+overrides: {}
+variants:
+  - name: float32
+    overrides: {}
+  - name: float16
+    overrides:
+      features.cache_dtype: float16
+
+disk:
+  max_cache_gb: 10
+  clear_category_cache: true
+
+mlflow:
+  enabled: false
+  tracking_dir: results/mlflow
+
+output:
+  sweep_root: results/sweeps

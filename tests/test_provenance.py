@@ -91,6 +91,20 @@ def test_writing_manifests_does_not_dirty_the_tree(clean_repo):
     assert git_is_dirty(cwd=clean_repo) is False
 
 
+@pytest.mark.parametrize("rel", ["results/sweeps/s/results/mvtec_ad/bottle/default/k1_seed0.json",
+                                 "results/sweeps/s/progress.jsonl", "results/reports/s.md"])
+def test_writing_sweep_outputs_does_not_dirty_the_tree(clean_repo, rel):
+    """ADR-015: sweep outputs and reports are committed, and a sweep writes them
+    as it goes; they must not make the next run of the same sweep look dirty."""
+    (clean_repo / ".gitignore").write_text(
+        "results/*\n!results/README.md\n!results/manifests/\n!results/sweeps/\n!results/reports/\n")
+    _git(clean_repo, "commit", "-qam", "ignore rules")
+    path = clean_repo / rel
+    path.parent.mkdir(parents=True)
+    path.write_text("{}")
+    assert git_is_dirty(cwd=clean_repo) is False
+
+
 @pytest.mark.parametrize("change", ["edit", "untracked"])
 def test_code_changes_make_the_tree_dirty(clean_repo, change):
     if change == "edit":
