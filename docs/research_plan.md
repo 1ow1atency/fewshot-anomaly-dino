@@ -643,13 +643,25 @@ here:
 | Measurement study or novel method? | **Rigorous empirical study + a label-free support-selection module as the proposed modification.** Learned adapter is stretch-only | ADR-002 |
 | What does the single frozen VisA evaluation buy? | **RQ3, configuration transfer.** An adapter, if built, is evaluated on the MVTec held-out half; any VisA number for it is labelled post-hoc | ADR-003 |
 | Is the DEV/HELD-OUT difficulty skew acceptable? | **Accepted as pre-registered**, reported per category, listed as a limitation | ADR-004 |
-| MVTec LOCO and MVTec AD 2 scope | **Stretch-only** | ADR-005 (proposed) |
-| Practical threshold δ | **0.5 image-AUROC points**, fixed before any run | ADR-006 (proposed) |
-| Number of support draws | **N = 30 in stage 1**, not 50 | ADR-007 (proposed) |
-| RQ4 contaminant source | **Synthetic corruption of `train/good`**, with cross-category as a sanity check | ADR-008 (proposed) |
-| Whether to run the H3b post-hoc VisA sweep | **Deferred; not run by default** | ADR-009 (proposed) |
+| MVTec LOCO and MVTec AD 2 scope | **Stretch-only** | ADR-005 |
+| Practical threshold δ | **0.5 image-AUROC points**, fixed before any run | ADR-006 |
+| Number of support draws | **N = 30 in stage 1**, not 50 | ADR-007 |
+| RQ4 contaminant source | **Synthetic corruption of `train/good`**, with cross-category as a sanity check | ADR-008 |
+| Whether to run the H3b post-hoc VisA sweep | **Deferred.** May be run only after all main results are written up and committed, and only labelled post-hoc | ADR-009 |
 
-Entries marked *(proposed)* were drafted by Claude under the CLAUDE.md
-principles — no test leakage, honesty over impressiveness, feasibility on
-Kaggle — and are awaiting the author's review. They are recorded so the
-reasoning is auditable either way, not because they are settled.
+**All nine decisions are settled as of 2026-12-22**; none is left open. Five were
+first drafted by Claude under the CLAUDE.md principles — no test leakage,
+honesty over impressiveness, feasibility on Kaggle — and were then approved as
+written by the author; [decisions.md](decisions.md) records which, so the
+reasoning stays auditable.
+
+Two of them bind what may be *run*, not merely what is reported, and are
+restated here at the point of use:
+
+- **δ = 0.5 image-AUROC points and N = 30 draws are fixed before the first run**
+  (ADR-006, ADR-007). Neither may be changed after results are seen; the one
+  permitted exception is written into ADR-007 — if stage 1's intervals straddle
+  δ, stage 1 is extended *before* the configuration sweeps are trusted.
+- **The H3b sweep is not run during the main study** (ADR-009). If it is ever
+  run, the main results must already be written up and committed first, and the
+  sweep is labelled post-hoc.

@@ -11,7 +11,12 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision.
+built on it without a decision. **As of 2026-12-22 every entry is Decided**;
+where an entry was first drafted as a proposal, its status line says so.
+
+Decisions here are binding on the plan. Where a decision constrains what may be
+run or reported, the constraint is repeated in
+[research_plan.md](research_plan.md) so it is visible at the point of use.
 
 | ID | Subject | Status |
 |---|---|---|
@@ -19,17 +24,17 @@ built on it without a decision.
 | ADR-002 | Main contribution: empirical study + support-selection module | **Decided** |
 | ADR-003 | The single frozen VisA evaluation is spent on RQ3 | **Decided** |
 | ADR-004 | DEV/HELD-OUT difficulty skew accepted as pre-registered | **Decided** |
-| ADR-005 | MVTec LOCO and MVTec AD 2 are stretch-only | *Proposed* |
-| ADR-006 | Practical threshold δ = 0.5 image-AUROC points | *Proposed* |
-| ADR-007 | N = 30 support draws in stage 1, not 50 | *Proposed* |
-| ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | *Proposed* |
-| ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | *Proposed* |
+| ADR-005 | MVTec LOCO and MVTec AD 2 are stretch-only | **Decided** |
+| ADR-006 | Practical threshold δ = 0.5 image-AUROC points | **Decided** |
+| ADR-007 | N = 30 support draws in stage 1, not 50 | **Decided** |
+| ADR-008 | RQ4 contaminants come from synthetic corruption of train/good | **Decided** |
+| ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | **Decided** |
 
 ---
 
 ## ADR-009 — Defer the H3b post-hoc VisA configuration sweep
 
-**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+**Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, approved as written).
 
 **Decision.** Do **not** run the H3b sweep (tuning configurations *on* VisA to
 measure what frozen transfer cost us) as part of the main study. Report H3a, the
@@ -43,6 +48,12 @@ honest move is stronger — don't run it by default. The question it answers
 credibility rests more on having one genuinely untouched test set than on
 quantifying the gap. Honesty over impressiveness.
 
+**Condition on any later run (author's amendment, 2026-12-22).** H3b **may be run
+only after all main results are written up and committed, and only labelled as
+post-hoc.** The write-up of the main results must already exist in the repository
+history before the sweep starts, so the ordering is a matter of record and not of
+assertion.
+
 **Commits us to.** If H3b is ever run, it appears in a separate section labelled
 *post-hoc, after the frozen evaluation*, with the date and commit of the frozen
 run quoted alongside, so a reader can verify the ordering.
@@ -51,7 +62,7 @@ run quoted alongside, so a reader can verify the ordering.
 
 ## ADR-008 — RQ4 contaminants come from synthetic corruption of train/good
 
-**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+**Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, approved as written).
 
 **Decision.** If optional RQ4 runs, contaminated support images are produced by
 **synthetic corruption of `train/good` images** (cut-paste from *other*
@@ -76,7 +87,7 @@ calibrated. The corruption function and its seed are recorded per results file.
 
 ## ADR-007 — N = 30 support draws in stage 1, not 50
 
-**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+**Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, approved as written).
 
 **Decision.** Stage 1 uses **N = 30** draws per (category, k, strategy); stages
 2–4 use 10. Do not raise stage 1 to 50 at the cost of the configuration sweeps.
@@ -99,7 +110,7 @@ draws after seeing results — which would be optional stopping.
 
 ## ADR-006 — Practical threshold δ = 0.5 image-AUROC points
 
-**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+**Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, approved as written).
 
 **Decision.** A selection strategy counts as better than random only if a
 bootstrap 95% CI excludes zero **and** the point estimate exceeds **δ = 0.5
@@ -121,7 +132,7 @@ to fail this test.
 
 ## ADR-005 — MVTec LOCO and MVTec AD 2 are stretch-only
 
-**Status: Proposed** (2026-12-22, Claude) — awaiting review.
+**Status: Decided by Ali Ekram, 2026-12-22** (proposed by Claude, approved as written).
 
 **Decision.** The study uses **MVTec AD** (development, split into DEV and
 HELD-OUT halves) and **VisA** (frozen transfer). MVTec LOCO AD and MVTec AD 2
