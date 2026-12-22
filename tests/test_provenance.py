@@ -135,3 +135,33 @@ def test_run_provenance_unknown_state_requires_exploratory(tmp_path, monkeypatch
     with pytest.raises(DirtyTreeError, match="cannot be checked"):
         run_provenance(exploratory=False, cwd=tmp_path)
     assert run_provenance(exploratory=True, cwd=tmp_path)["git_dirty"] is None
+
+
+def test_code_fingerprint_names_code_objects_and_works_shallow(tmp_path):
+    """Stage B of the sanity check compares this fingerprint with stage A's; on
+    Kaggle the clone is shallow, so only the commit's own tree may be needed."""
+    from fsad.utils.provenance import CODE_PATHS, code_fingerprint
+
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    src = tmp_path / "src_repo"
+    (src / "src").mkdir(parents=True)
+    (src / "src" / "a.py").write_text("x = 1\n")
+    (src / "docs.md").write_text("notes\n")
+    git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+    subprocess.run(["git", "init", "-q"], cwd=src, check=True)
+    subprocess.run([*git, "add", "."], cwd=src, check=True)
+    subprocess.run([*git, "commit", "-qm", "one"], cwd=src, check=True)
+    first = code_fingerprint("HEAD", cwd=src)
+    assert set(first) == set(CODE_PATHS) and first["src"] and first["scripts"] is None
+    (src / "docs.md").write_text("more notes\n")                  # not code: same fingerprint
+    subprocess.run([*git, "commit", "-qam", "docs"], cwd=src, check=True)
+    assert code_fingerprint("HEAD", cwd=src) == first
+    (src / "src" / "a.py").write_text("x = 2\n")
+    subprocess.run([*git, "commit", "-qam", "code"], cwd=src, check=True)
+    assert code_fingerprint("HEAD", cwd=src)["src"] != first["src"]
+    shallow = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{src}", str(shallow)], check=True)
+    assert code_fingerprint("HEAD", cwd=shallow) == code_fingerprint("HEAD", cwd=src)
+    with pytest.raises(ProvenanceError):
+        code_fingerprint("0" * 40, cwd=src)
