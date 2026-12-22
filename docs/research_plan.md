@@ -311,8 +311,12 @@ A run that cannot write its manifest fails rather than proceeding.
 
 The manifests behind any reported result are **committed to git**
 (`results/manifests/` is tracked; the rest of `results/` is not) and contain
-file names and metadata only, never image data. See ADR-012 in
-[decisions.md](decisions.md). The seed-to-support derivation is ADR-011.
+file names and metadata only, never image data. **Output from a dirty working
+tree (`git_dirty` true or unknown) never backs a reported result.** Such runs
+are allowed only for exploratory work, labelled `exploratory: true`, and the
+reporting code refuses them unless explicitly told the aggregate is
+exploratory. See ADR-012 in [decisions.md](decisions.md). The seed-to-support
+derivation is ADR-011.
 
 ---
 

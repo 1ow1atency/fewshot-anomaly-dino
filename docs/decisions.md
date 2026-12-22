@@ -32,18 +32,27 @@ run or reported, the constraint is repeated in
 | ADR-009 | The H3b post-hoc VisA configuration sweep is deferred | **Decided** |
 | ADR-010 | Pixel metrics are computed at native ground-truth resolution | **Decided** |
 | ADR-011 | How a seed becomes a support set | **Decided** |
-| ADR-012 | Support manifests behind reported results are committed to git | **Decided** |
+| ADR-012 | Committed manifests; dirty-tree output never backs a reported result | **Decided** |
 
 ---
 
-## ADR-012 — Support manifests behind reported results are committed to git
+## ADR-012 — Committed manifests; dirty-tree output never backs a reported result
 
-**Status: Decided by Ali Ekram, 2026-12-22.**
+**Status: Decided by Ali Ekram, 2026-12-22.** The dirty-tree rule was added the
+same day, after review of PR #4.
 
-**Decision.** The support manifest behind any reported result must be committed
-to the repository. `results/manifests/` is tracked by git, whitelisted in
-[.gitignore](../.gitignore); everything else under `results/` stays ignored.
-Manifests must never contain image data: only file names and metadata.
+**Decision.**
+
+1. The support manifest behind any reported result must be committed to the
+   repository. `results/manifests/` is tracked by git, whitelisted in
+   [.gitignore](../.gitignore); everything else under `results/` stays ignored.
+   Manifests must never contain image data: only file names and metadata.
+2. **Manifests and results JSONs with `git_dirty: true` may never back a
+   reported result.** Dirty-tree runs are allowed only for exploratory or debug
+   work, and must be labelled `exploratory: true` in the file they write. The
+   aggregation and reporting code refuses inputs with `git_dirty: true` unless
+   an explicit exploratory flag is passed, and then labels its own output
+   exploratory.
 
 **Context.** Rule 2 of [CLAUDE.md](../CLAUDE.md) requires the seed and the
 chosen file names to be written to disk with every run, and
@@ -71,14 +80,49 @@ and its `pool_sha256` fingerprints the pool they were drawn from.
   [datasets.md §5](datasets.md)). Relative file names such as
   `bottle/train/good/000.png` are not image data.
 - **Never rewritten.** A committed manifest is not edited or regenerated in
-  place. A redraw that disagrees with it raises `ManifestConflictError`
-  (ADR-011), so a mismatch shows up as an error, not as a silent overwrite in
-  git history.
+  place. A redraw that agrees with it leaves the file byte-identical. A redraw
+  that disagrees raises `ManifestConflictError` (ADR-011), so a mismatch shows
+  up as an error, not as a silent overwrite in git history. The one permitted
+  replacement is a clean draw replacing an exploratory manifest. The reverse
+  never happens, so debug work cannot displace the record behind a result.
+- **Clean trees only, enforced at both ends.** A hash from a dirty tree does not
+  identify the code that ran, so it fails rule 1 of [CLAUDE.md](../CLAUDE.md)
+  in substance even when it is present in form.
+  - *At write time*, `fsad.utils.provenance.run_provenance` raises
+    `DirtyTreeError` before any compute is spent, unless the caller passes
+    `exploratory=True`. The manifest or results file then records
+    `git_dirty: true, exploratory: true`. `draw_support` uses it, and every
+    future results writer must too.
+  - *At report time*, `fsad.eval.aggregate.aggregate_results` /
+    `summarise_results` (via `check_provenance`) refuse any record that is
+    dirty or labelled exploratory, unless called with `exploratory=True`. Their
+    output then carries `exploratory: true`, and that output never goes into the
+    README, the report or a figure. Records missing `git_commit`, `git_dirty` or
+    `exploratory` are refused even then, because missing provenance makes a
+    result unusable, not exploratory.
+  - *Unknown counts as dirty.* If cleanliness cannot be checked
+    (`git_dirty: null`, e.g. code attached without `.git` and identified only by
+    `FSAD_GIT_COMMIT`), the run is treated as dirty. A tree that cannot be shown
+    to be clean cannot back a result. In practice the `FSAD_GIT_COMMIT` fallback
+    can only produce exploratory output.
+  - *The run's own manifests do not make the tree dirty.* `git_is_dirty`
+    ignores `results/manifests/`, which a run writes into the repository
+    itself. Without this, the first manifest written would make every later
+    draw in the same run look dirty. Any other change counts, untracked files
+    included.
+- **On Kaggle, real runs should always be clean.** The notebook clones the
+  repository at a commit and runs it unmodified, so `git_dirty` is `false`
+  unless the notebook edits code. Notebooks stay thin runners with no logic
+  (CLAUDE.md §7), so if a real run reports a dirty tree, something is wrong:
+  stop and investigate. Do not rerun it as exploratory.
 - **Only manifests.** The whitelist covers `results/manifests/` and nothing
   else. Features, scorers, metrics files and figures stay ignored; this decision
   does not make `results/` a place to commit outputs.
 
-**Alternatives considered.** *Keep manifests out of git and attach them to
+**Alternatives considered.** *Label dirty runs but refuse only at report time*:
+a long GPU run would be spent before the problem surfaced. *Accept dirty runs
+if the diff is recorded*: a diff is not something a reader can check out and
+rerun, and it invites "it was only a comment". *Keep manifests out of git and attach them to
 notebook outputs*: those outputs are not durable and not reviewable in a pull
 request. *Commit all of `results/`*: this would sweep in feature caches and
 fitted scorers, which are large and fully regenerable.
