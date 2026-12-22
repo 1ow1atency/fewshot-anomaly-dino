@@ -32,7 +32,9 @@ against arXiv, a venue page, or the official repository; anything unverified is
 quarantined in its own section. Numbers quoted from papers are kept in a clearly
 labelled table and are **not** results of this project.
 
-[docs/research_plan.md](docs/research_plan.md) is the experiment plan —
+[docs/research_plan_summary.md](docs/research_plan_summary.md) is a one-page
+plain-language summary for a supervisor.
+[docs/research_plan.md](docs/research_plan.md) is the full experiment plan —
 **draft, pending supervisor approval**. It states which splits may be used for
 what, and why MVTec AD can only be a development set while VisA is the single
 frozen transfer test.

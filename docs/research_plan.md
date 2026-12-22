@@ -103,6 +103,17 @@ random, K-means medoids, greedy coreset.*
     set. H3b is therefore a **post-hoc, disclosed** analysis run *after* the
     frozen H3a evaluation is recorded and committed. It is reported separately
     and never folded into the headline transfer claim.
+- **H3c.** The configuration chosen on the MVTec DEV categories holds up on the
+  MVTec HELD-OUT categories ([§2.3](#23-within-mvtec-held-out-check)).
+    - *Supported if:* on the held-out 7 categories, the DEV-chosen strategy
+      still beats random with a CI excluding 0, and the drop versus its DEV-half
+      performance is smaller than the median support IQR.
+    - *Rejected if:* the advantage disappears on unseen categories — which would
+      mean strategy choice is category-specific, and would substantially weaken
+      any recommendation before VisA is even consulted.
+    - *Why this matters:* it is a cheap early warning. If H3c fails, H3a is very
+      unlikely to succeed, and we learn that without spending the single frozen
+      VisA evaluation.
 
 ### RQ4 (OPTIONAL) — Contaminated support sets
 
@@ -112,7 +123,7 @@ random, K-means medoids, greedy coreset.*
   catastrophic and k=8 is tolerable.
 - Marked optional; runs only if RQ1–RQ3 complete with budget to spare.
 - **Contaminant sources must be leakage-free** — see
-  [§2.4](#24-rq4-contamination-without-leakage).
+  [§2.5](#25-rq4-contamination-without-leakage).
 
 ---
 
@@ -120,12 +131,17 @@ random, K-means medoids, greedy coreset.*
 
 ### 2.1 What each split may be used for
 
-| Dataset | Split | Permitted use |
-|---|---|---|
-| MVTec AD | `train/good` | Support-set sampling; all label-free selection (K-means, coreset); feature caching |
-| MVTec AD | `test` (+ masks) | **Measurement and configuration selection.** Labels are read. See the honest statement below |
-| VisA | `train/good` | Support-set sampling and label-free selection only |
-| VisA | `test` (+ masks) | **Scored once**, with configuration frozen beforehand |
+| Dataset | Categories | Split | Permitted use |
+|---|---|---|---|
+| MVTec AD | DEV (8) | `train/good` | Support sampling; all label-free selection (K-means, coreset); feature caching |
+| MVTec AD | DEV (8) | `test` (+ masks) | **Measurement and configuration selection.** Labels read freely. See [§2.2](#22-the-honest-statement-about-mvtec-ad) |
+| MVTec AD | HELD-OUT (7) | `train/good` | Support sampling and label-free selection only |
+| MVTec AD | HELD-OUT (7) | `test` (+ masks) | **Scored once**, with the DEV-chosen config. See [§2.3](#23-within-mvtec-held-out-check) |
+| VisA | all (12) | `train/good` | Support sampling and label-free selection only |
+| VisA | all (12) | `test` (+ masks) | **Scored once**, with the configuration frozen and committed beforehand |
+
+The category split is fixed in [§2.3](#23-within-mvtec-held-out-check) by a
+deterministic, pre-registered rule.
 
 ### 2.2 The honest statement about MVTec AD
 
@@ -145,13 +161,91 @@ So, plainly:
   held-out would be dishonest, and we will not do it.
 - **VisA is the frozen transfer test.** It is read exactly once, after the
   configuration is fixed and committed. This is the only number in the project
-  that carries the force of a held-out result.
+  that carries the force of a *cross-dataset* held-out result.
+- **The concession is contained, not total.** [§2.3](#23-within-mvtec-held-out-check)
+  splits MVTec's categories so that 7 of 15 are also held out, giving a
+  within-dataset held-out estimate before VisA is touched.
 
 Note what *is* clean even on MVTec: the three **selection strategies themselves
 are label-free**. Random, K-means medoids and greedy coreset all operate on
 `train/good` features alone. Only the *choice between* them uses labels.
 
-### 2.3 Freezing before VisA
+### 2.3 Within-MVTec held-out check
+
+[§2.2](#22-the-honest-statement-about-mvtec-ad) concedes that MVTec AD cannot be
+a held-out test, because selecting a configuration there reads its test labels.
+That concession is unavoidable *across the whole dataset*, but it can be
+contained: split the **categories** into two halves, select on one, and report on
+the other. The second half then gives a **held-out estimate within MVTec AD**,
+available *before* VisA is touched.
+
+**The split is pre-registered here, by a documented rule, before any run.**
+
+**Rule.** Partition MVTec AD's 15 categories into its two standard groups —
+5 textures and 10 objects — sort each group alphabetically, and assign categories
+**alternately**, starting with DEV. No seed, no randomness, no reference to any
+performance figure: the assignment is a deterministic function of the category
+names alone, and anyone can re-derive it.
+
+| Group | DEV (select here) | HELD-OUT (report here) |
+|---|---|---|
+| Textures | carpet, leather, wood | grid, tile |
+| Objects | bottle, capsule, metal_nut, screw, transistor | cable, hazelnut, pill, toothbrush, zipper |
+| **Total** | **8 categories** | **7 categories** |
+
+The 3/2 texture split is forced: there are five textures, so no even division
+exists. Objects divide 5/5. Balance between textures and objects is preserved in
+both halves (DEV 3:5, HELD-OUT 2:5).
+
+**What each half is for.**
+
+- **DEV half (8 categories):** everything in stages 1-4 — sensitivity, strategy
+  comparison, backbone, resolution, masking. Test labels are read. The winning
+  strategy and configuration are chosen **here and only here**.
+- **HELD-OUT half (7 categories):** scored **once**, with the DEV-chosen
+  configuration, **before** the VisA freeze. Its test labels are not read until
+  that single run.
+
+**What this does and does not buy us.** It is a genuine held-out estimate *within
+one dataset* — it tests whether a configuration chosen on some categories
+transfers to unseen categories of the same dataset, at the same capture
+conditions and the same annotation convention. It is **not** a substitute for
+cross-dataset transfer. **VisA remains the untouched transfer test**, read once,
+after the freeze in [§2.4](#24-freezing-before-visa), and it is the only result
+in the project that carries cross-dataset force.
+
+So the project has three tiers of evidence, and the report must label every
+number with its tier:
+
+| Tier | Scope | What it supports |
+|---|---|---|
+| **Development** | MVTec AD, DEV half (8 cats) | Analysis and configuration selection. No held-out claim |
+| **Held-out (within-dataset)** | MVTec AD, HELD-OUT half (7 cats) | Generalisation to unseen *categories* |
+| **Frozen transfer** | VisA (12 cats) | Generalisation to an unseen *dataset* |
+
+**A consequence of the rule, recorded rather than fixed.** The pre-registered
+split puts three categories that the literature flags as difficult or
+high-variance — *capsule* (named in AnomalyDINO App. B.2 p. 14 as the worked
+failure case), *screw* and *transistor* — into the DEV half, while HELD-OUT gets
+*cable* and *pill*. DEV is therefore likely skewed harder, and the HELD-OUT half
+may show *lower* support-draw variance for reasons that have nothing to do with
+generalisation.
+
+We accept this rather than rebalancing. Rebalancing by difficulty would require
+knowing difficulty, which means consulting results first — exactly the peeking
+the pre-registration exists to prevent. The skew is instead stated as a
+limitation, and the held-out comparison is reported **per category** as well as
+in aggregate, so a reader can see where the difference comes from.
+
+*(Category names and the 5-texture/10-object grouping follow the MVTec AD paper:
+Bergmann, Fauser, Sattlegger & Steger, CVPR 2019,
+[doi:10.1109/cvpr.2019.00982](https://doi.org/10.1109/cvpr.2019.00982). All 15
+names were cross-checked against AnomalyDINO's per-category tables. The exact
+directory names must still be confirmed against `DATA_ROOT` at first
+extraction — if they differ, the rule is re-applied to the actual names and the
+resulting split committed before any scoring.)*
+
+### 2.4 Freezing before VisA
 
 Before any VisA test image is read:
 
@@ -164,7 +258,7 @@ Before any VisA test image is read:
 If VisA is ever re-run with a changed configuration, **both runs are reported**,
 with the reason. Silent re-runs are the failure mode this guards against.
 
-### 2.4 RQ4: contamination without leakage
+### 2.5 RQ4: contamination without leakage
 
 Drawing contaminants from the test anomalous split would read test data to build
 the model, breaching rule 2 of CLAUDE.md — even if described as "only
@@ -182,7 +276,7 @@ contamination". Admissible sources, in order of preference:
 
 The contaminant source is recorded in every results file.
 
-### 2.5 Draws, seeds and manifests
+### 2.6 Draws, seeds and manifests
 
 - **Draws:** N = 30 per (category, k, strategy) in reference-configuration cells;
   N = 10 in secondary cells ([§5](#5-compute-plan)).
@@ -356,15 +450,19 @@ PyTorch kNN per [decisions.md](decisions.md).
 
 | Stage | What varies | Draws | Cells | Purpose |
 |---|---|---|---|---|
-| 1 | k × strategy at reference config | 30 | 5,400 | **RQ1 + RQ2 core.** Bankable on its own |
-| 2 | backbone (ViT-B/14, WRN-50) | 10 | 3,600 | RQ1c, ViT vs CNN |
-| 3 | resolution (672) | 10 | 1,800 | Configuration factor |
-| 4 | masking off | 10 | 1,800 | Configuration factor |
-| 5 | **VisA, frozen config** | 30 | 4,320 | **RQ3** |
-| | | | **16,920** | ≈ 5× fewer MVTec cells than full factorial |
+| 1 | k × strategy at reference config | 30 | 2,880 | **RQ1 + RQ2 core.** Bankable on its own |
+| 2 | backbone (ViT-B/14, WRN-50) | 10 | 1,920 | RQ1c, ViT vs CNN |
+| 3 | resolution (672) | 10 | 960 | Configuration factor |
+| 4 | masking off | 10 | 960 | Configuration factor |
+| 4b | **MVTec HELD-OUT (7 cats), DEV-chosen config** | 30 | 2,520 | **RQ3c.** Within-dataset held-out |
+| 5 | **VisA, frozen config** | 30 | 4,320 | **RQ3a.** Cross-dataset frozen transfer |
+| | | | **19,440** | ≈ 4× fewer MVTec cells than full factorial |
 
-Order matters: stage 1 first, so that if everything later is lost, RQ1 still
-stands. Stage 5 runs only after the freeze in [§2.3](#23-freezing-before-visa).
+Stages 1–4 run on the **DEV half only** (8 categories), which is why their cell
+counts are lower than a 15-category sweep would give. Order matters: stage 1
+first, so that if everything later is lost, RQ1 still stands. Stage 4b runs after
+stages 1–4 settle the configuration and before the freeze; stage 5 runs only
+after the freeze in [§2.4](#24-freezing-before-visa).
 
 ### 5.3 Which factors to cut, and why
 
@@ -423,7 +521,8 @@ Mapped onto the original project plan.
 | D1 | **Baselines** | Faithful patch-kNN on DINOv2 and WRN-50, exact PyTorch kNN, chunked, tested against `sklearn.NearestNeighbors` per [decisions.md](decisions.md). CPU smoke test on a few images | — |
 | D2 | **Support-selection module** — *the "proposed modification"* | `fsad.data.support`: random, K-means medoids, greedy coreset, behind one interface, label-free, manifest-writing | D1 |
 | D3 | **Sensitivity + selection study** | Stages 1–4; distributions, variance decomposition, paired CIs | D1, D2 |
-| D4 | **Frozen transfer study** | Stage 5 on VisA after the freeze | D3 |
+| D3b | **Within-MVTec held-out check** | Stage 4b: DEV-chosen config scored once on the 7 held-out categories, reported per category and in aggregate | D3 |
+| D4 | **Frozen transfer study** | Stage 5 on VisA after the freeze | D3b |
 | D5 | **Heatmaps** | Qualitative anomaly maps, including deliberately chosen *worst-draw* failure cases — the honest version, not only the flattering ones | D1 |
 | D6 | **FastAPI service** | `app/api`: load a frozen config + support manifest, score an uploaded image, return score and heatmap | D1, D2 |
 | D7 | **Streamlit UI** | `app/ui`: pick category, k and strategy; show the resulting support set, heatmap and score; a "resample support" control that makes the variance visible | D6 |
@@ -517,9 +616,12 @@ Consistent with [literature_review.md §2.1](literature_review.md#21-reference-s
   raising the mean, and the field's three-run protocol is thinner than the
   margins it reports"*. That is a defensible workshop-level contribution and
   should not be oversold as more.
-- MVTec AD results are development-only by construction
-  ([§2.2](#22-the-honest-statement-about-mvtec-ad)). Only VisA carries held-out
-  force, and only once.
+- MVTec AD **DEV** results are development-only by construction
+  ([§2.2](#22-the-honest-statement-about-mvtec-ad)). The MVTec **HELD-OUT**
+  categories give a within-dataset held-out estimate
+  ([§2.3](#23-within-mvtec-held-out-check)), which is weaker than cross-dataset
+  evidence because capture conditions and annotation convention are shared. Only
+  VisA carries cross-dataset held-out force, and only once.
 
 ---
 
@@ -531,6 +633,11 @@ Consistent with [literature_review.md §2.1](literature_review.md#21-reference-s
    saving it for an adapter (§7)?
 3. Should MVTec LOCO and MVTec AD 2 stay stretch-only? Current plan: yes — LOCO
    needs sPRO and brings ObjectCore and PyramidCore as direct competitors.
+3b. Is the pre-registered MVTec category split
+   ([§2.3](#23-within-mvtec-held-out-check)) acceptable, given that it places
+   *capsule*, *screw* and *transistor* in the DEV half and so likely skews DEV
+   harder? The alternative — rebalancing by difficulty — requires looking at
+   results first, which defeats the purpose.
 4. Is δ = 0.5 image-AUROC points the right practical threshold
    ([§4.2](#42-paired-comparisons-between-strategies))?
 5. Is N = 30 draws defensible to a reviewer, or should stage 1 target 50 at the
