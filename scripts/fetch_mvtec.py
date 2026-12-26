@@ -4,14 +4,16 @@
 For the Kaggle fetch notebook; never run it to put the dataset on a development
 machine. Accept MVTec's licence terms on their website first:
 
-    python scripts/fetch_mvtec.py --data-root /kaggle/working/mvtec_data \\
-        --work-dir /tmp/mvtec_download --mvtec-licence-accepted yes \\
+    python scripts/fetch_mvtec.py --data-root /tmp/mvtec_scratch \\
+        --work-dir /tmp/mvtec_download --keep-archive --mvtec-licence-accepted yes \\
         --json-out /kaggle/working/mvtec_data/fetch_report.json
 
 The server's ETag and size must match docs/datasets.md, the archive's MD5 must
 match the ETag, and an existing dataset directory is never overwritten. Then
-run scripts/check_datasets.py on the result. The logic lives in
-:mod:`fsad.data.fetch`.
+run scripts/check_datasets.py on the result. On Kaggle the extracted tree stays
+in scratch and only the kept archive is saved, by ``stage_mvtec.py
+save-archive``: Kaggle keeps at most 500 output files (ADR-016). The logic
+lives in :mod:`fsad.data.fetch`.
 """
 
 from __future__ import annotations
