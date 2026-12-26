@@ -6,8 +6,8 @@ in [scripts/](../scripts/).
 
 | Notebook | What it runs |
 |---|---|
-| [kaggle_01_fetch_mvtec.ipynb](kaggle_01_fetch_mvtec.ipynb) | `scripts/fetch_mvtec.py` and `scripts/check_datasets.py`. It downloads MVTec AD, verifies it, and leaves it as output for a private Kaggle dataset. |
-| [kaggle_02_run_sweep.ipynb](kaggle_02_run_sweep.ipynb) | `scripts/kaggle_env.py` and `scripts/run_sweep.py`. It runs, or resumes, one sweep file and saves results and manifests. |
+| [kaggle_01_fetch_mvtec.ipynb](kaggle_01_fetch_mvtec.ipynb) | `scripts/fetch_mvtec.py`, `scripts/check_datasets.py` and `scripts/stage_mvtec.py save-archive`. It downloads MVTec AD, extracts and checks it in scratch, and saves only the verified archive (one file) as output for a private Kaggle dataset. Kaggle keeps at most 500 output files (ADR-016). |
+| [kaggle_02_run_sweep.ipynb](kaggle_02_run_sweep.ipynb) | `scripts/kaggle_env.py`, `scripts/stage_mvtec.py prepare` and `scripts/run_sweep.py`. It verifies and extracts the attached archive into scratch, then runs, or resumes, one sweep file and saves results and manifests. |
 
 The whole loop is in [docs/kaggle_workflow.md](../docs/kaggle_workflow.md): tag,
 run, resume, and bring results back by pull request.

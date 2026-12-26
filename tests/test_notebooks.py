@@ -62,7 +62,7 @@ def test_called_scripts_and_options_exist(path):
         call = call[:call.index("check=True")]
         for flag in re.findall(r'"(--[a-z][a-z-]*)"', call):
             assert f'"{flag}"' in source, f"{script} has no option {flag}"
-        for sub in re.findall(r'"(check-clone|install-missing|report|restore)"', call):
+        for sub in re.findall(r'"(check-clone|install-missing|report|restore|save-archive|prepare)"', call):
             assert f'"{sub}"' in source
 
 
@@ -76,3 +76,31 @@ def test_parameters_come_first_and_name_a_tag():
     assert (ROOT / default).is_file()
     fetch_nb = "\n".join(_code(ROOT / "notebooks" / "kaggle_01_fetch_mvtec.ipynb"))
     assert 'MVTEC_LICENCE_ACCEPTED = "no"' in fetch_nb               # never accepted by default
+
+
+def _params(path) -> dict[str, str]:
+    return dict(re.findall(r'^([A-Z_]+) = "([^"]*)"', _code(path)[0], flags=re.M))
+
+
+def test_fetch_notebook_saves_the_archive_never_the_tree():
+    """Kaggle keeps at most 500 output files (ADR-016): the extracted tree is
+    unpacked and checked in scratch, and only the archive reaches the output."""
+    path = ROOT / "notebooks" / "kaggle_01_fetch_mvtec.ipynb"
+    params, text = _params(path), "\n".join(_code(path))
+    assert params["OUT_DIR"].startswith("/kaggle/working/")
+    for scratch in ("WORK_DIR", "SCRATCH_ROOT", "REPO_DIR"):
+        assert params[scratch].startswith("/tmp/"), scratch
+    assert '"--data-root", SCRATCH_ROOT' in text and '"--work-dir", WORK_DIR' in text
+    assert '"--keep-archive"' in text and 'os.environ["DATA_ROOT"] = SCRATCH_ROOT' in text
+    # The archive is saved only after the full integrity check of the scratch copy.
+    assert text.index('"--inspect-images"') < text.index('"save-archive"')
+    assert re.search(r'"--integrity-report", OUT_DIR \+ "/integrity_report.json"', text)
+
+
+def test_sweep_notebook_stages_the_data_before_using_it():
+    path = ROOT / "notebooks" / "kaggle_02_run_sweep.ipynb"
+    params, text = _params(path), "\n".join(_code(path))
+    assert params["DATA_ROOT"].startswith("/tmp/") and params["DATASET_DIR"] == "/kaggle/input"
+    assert '"prepare", "--search", DATASET_DIR' in text and '"--data-root", DATA_ROOT' in text
+    assert text.index('"prepare"') < text.index('os.environ["DATA_ROOT"] = DATA_ROOT') \
+        < text.index('"scripts/run_sweep.py"')
