@@ -13,7 +13,7 @@ single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
 built on it without a decision. ADR-001 to ADR-015 are Decided; where one was
 first drafted as a proposal, its status line says so. ADR-015 was approved on
-2026-12-23. **As of 2026-12-23 every entry is Decided.**
+2026-12-23. ADR-016 is **Proposed** (2026-12-27) and awaits review.
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -36,6 +36,95 @@ run or reported, the constraint is repeated in
 | ADR-013 | Backbone weights: sources, pins and licences | **Decided** |
 | ADR-014 | Patch-kNN conventions, augmentation, and deviations from AnomalyDINO / PatchCore | **Decided** |
 | ADR-015 | Sweep outputs are committed; one sweep directory, one commit; resume rules | **Decided** |
+| ADR-016 | MVTec AD moves between Kaggle notebooks as one verified archive (500-file output limit) | Proposed |
+
+---
+
+## ADR-016 — MVTec AD moves between Kaggle notebooks as one verified archive
+
+**Status: Proposed** (Claude, 2026-12-27, issue #11). Awaiting Ali Ekram's
+review.
+
+**What forced it.**
+
+- On 2026-12-27, version 2 of notebook 01 (tag `data-fetch-2026-12-27b`)
+  extracted MVTec AD into `/kaggle/working/mvtec_data` and ran without an error.
+  The integrity check inside the session passed (`"ok": true`).
+- The dataset created from that version's output showed
+  `mvtec_data (218.95 MB, 500 files)`.
+- Kaggle keeps **at most 500 files** of a notebook's saved output and drops the
+  rest without an error. MVTec AD has over 5,000 images and masks.
+- The in-session check could not see this: the files are lost when the output is
+  saved, after the session.
+
+That dataset is unusable.
+
+**Decision.**
+
+1. **The saved form of the dataset is the official archive,**
+   `mvtec_anomaly_detection.tar.xz`, one file. The extracted tree is never saved
+   as notebook output.
+2. **Notebook 01 verifies before it saves.**
+   - It downloads into scratch (`/tmp`) and keeps the archive (`--keep-archive`).
+   - It checks the server headers and the archive MD5, as before.
+   - It extracts into scratch and runs the full integrity check: every count and
+     every image header.
+   - Only then does `scripts/stage_mvtec.py save-archive` move the archive into
+     `/kaggle/working`, re-checking size and MD5 there. It refuses unless the
+     integrity report passed and covers all 15 categories.
+   - The output is the archive plus four JSON reports.
+3. **Notebook 02 stages the data in every session** with
+   `scripts/stage_mvtec.py prepare` (`fsad.data.stage.stage_mvtec`), before
+   `DATA_ROOT` is set:
+   - find the archive under `/kaggle/input` (more than one copy is an error);
+   - check its size and MD5 against [datasets.md](datasets.md) §1.6;
+   - read it to the end, which measures the unpacked size and refuses a
+     truncated or corrupt archive;
+   - check free disk for that size plus 512 MiB headroom, and refuse if there is
+     not enough;
+   - extract into scratch (`/tmp/mvtec_data`);
+   - run the full integrity check.
+
+   A report is written into the sweep's `environment/` folder, even on failure.
+4. **An already-extracted tree is accepted, with a stated weakness.** If Kaggle
+   unpacks the archive inside the dataset, there is no archive to hash.
+   - Notebook 02 then accepts exactly one extracted tree and symlinks it into
+     place, without copying it.
+   - It gets the same full integrity check.
+   - The report records `source: extracted_tree` and that no MD5 was possible.
+   - When both an archive and a tree are present, the archive is used.
+
+**What it commits us to.**
+
+- **Staging time.** Every notebook 02 session spends time on staging: one MD5
+  pass, two decompression passes and one image-header pass. This has not been
+  measured on Kaggle yet.
+- **Disk.** Notebook 02 needs about the unpacked size of MVTec AD free on `/tmp`,
+  next to the feature cache. The sweep's dry run checks the cache against the
+  space left after staging.
+- **Weaker evidence for a tree.** An extracted tree is verified by counts and
+  image headers, not by hash. This is weaker evidence than the archive's MD5,
+  and it is reported as such.
+- **Unverified Kaggle behaviour.** Whether Kaggle unpacks a `.tar.xz` in a
+  dataset, and whether a 5.26 GB single output file is accepted, are not
+  verified. The first run settles both.
+- **The same limit applies to notebook 02's output.** It saves the whole clone
+  plus a config and a results file per run. Counted on 2026-12-27:
+  - **stage B:** at least 117 + 450 = 567 files, before manifests;
+  - **stage A:** at least 357.
+
+  That must be fixed before the sanity sweeps run on Kaggle. It is outside this
+  decision ([kaggle_workflow.md](kaggle_workflow.md) §5).
+
+**Alternatives considered.**
+
+- **Save the tree as several outputs or datasets of under 500 files each.**
+  Many datasets to attach, and nothing hashable to verify.
+- **Download from MVTec in every notebook 02 session.** That is 5.26 GB per
+  session from MVTec's server, and it makes every sweep depend on that server
+  being up.
+- **Repack the tree into our own archive.** That would add a file nobody else
+  can verify. The official archive has a recorded size and ETag/MD5.
 
 ---
 
