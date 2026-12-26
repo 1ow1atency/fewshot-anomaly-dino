@@ -249,11 +249,12 @@ URL and the User-Agent that was sent:
 
 **What happened.** On 2026-12-27, version 2 of notebook 01 (tag
 `data-fetch-2026-12-27b`) ran without an error. Its `integrity_report.json`,
-written inside the session, said `"ok": true`. But the dataset created from the
-version's output showed `mvtec_data (218.95 MB, 500 files)`. Kaggle keeps **at
+written inside the session, said `"ok": true`. But when a dataset was being created
+from the version's output, Kaggle's dialog showed
+`mvtec_data (218.95 MB, 500 files)`. Kaggle keeps **at
 most 500 files** of a notebook's saved output and drops the rest without an
-error. MVTec AD has over 5,000 images and masks. That dataset is incomplete and
-must not be used: delete it on Kaggle.
+error. MVTec AD has over 5,000 images and masks. The output was incomplete, and no
+dataset was created from it.
 
 **The fix (ADR-016).** The dataset is carried as the official archive, one
 file:

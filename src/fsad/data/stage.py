@@ -3,7 +3,8 @@
 Kaggle keeps at most 500 files of a notebook's saved output. The extracted
 MVTec AD tree has over 5,000 images and masks, so a saved tree is silently cut
 off. Observed 2026-12-27: notebook 01's integrity check passed inside the
-session, but the dataset made from its output listed 500 files and 218.95 MB.
+session, but Kaggle's create-dataset dialog for its output listed 500 files
+and 218.95 MB.
 The dataset therefore travels as the official archive, one file.
 
 - :func:`save_archive` (notebook 01): move the downloaded archive into the

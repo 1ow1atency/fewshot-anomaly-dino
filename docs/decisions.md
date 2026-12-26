@@ -11,9 +11,9 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-015 are Decided; where one was
+built on it without a decision. ADR-001 to ADR-016 are Decided; where one was
 first drafted as a proposal, its status line says so. ADR-015 was approved on
-2026-12-23. ADR-016 is **Proposed** (2026-12-27) and awaits review.
+2026-12-23; ADR-016 on 2026-12-27. **As of 2026-12-27 every entry is Decided.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -36,22 +36,22 @@ run or reported, the constraint is repeated in
 | ADR-013 | Backbone weights: sources, pins and licences | **Decided** |
 | ADR-014 | Patch-kNN conventions, augmentation, and deviations from AnomalyDINO / PatchCore | **Decided** |
 | ADR-015 | Sweep outputs are committed; one sweep directory, one commit; resume rules | **Decided** |
-| ADR-016 | MVTec AD moves between Kaggle notebooks as one verified archive (500-file output limit) | Proposed |
+| ADR-016 | MVTec AD moves between Kaggle notebooks as one verified archive (500-file output limit) | **Decided** |
 
 ---
 
 ## ADR-016 — MVTec AD moves between Kaggle notebooks as one verified archive
 
-**Status: Proposed** (Claude, 2026-12-27, issue #11). Awaiting Ali Ekram's
-review.
+**Status: Decided** (Ali Ekram, 2026-12-27, in the review of PR #12; approved as
+proposed). Drafted by Claude for issue #11.
 
 **What forced it.**
 
 - On 2026-12-27, version 2 of notebook 01 (tag `data-fetch-2026-12-27b`)
   extracted MVTec AD into `/kaggle/working/mvtec_data` and ran without an error.
   The integrity check inside the session passed (`"ok": true`).
-- The dataset created from that version's output showed
-  `mvtec_data (218.95 MB, 500 files)`.
+- When a dataset was being created from that version's output, Kaggle's dialog
+  showed `mvtec_data (218.95 MB, 500 files)`. The dataset was not created.
 - Kaggle keeps **at most 500 files** of a notebook's saved output and drops the
   rest without an error. MVTec AD has over 5,000 images and masks.
 - The in-session check could not see this: the files are lost when the output is
