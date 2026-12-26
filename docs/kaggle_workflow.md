@@ -179,3 +179,45 @@ reports are git-ignored (ADR-015).
 **Never commit `kaggle.json` or any token.** If you use the Kaggle CLI to download
 outputs instead of the browser, your credentials stay where the Kaggle CLI expects
 them, outside this repository.
+
+## 5. Troubleshooting
+
+### The MVTec fetch fails with HTTP 403 (fixed, issue #9)
+
+**What happened.** On 2026-12-27 notebook 01 stopped at the HEAD request with
+HTTP 403 Forbidden. A diagnostic run on Kaggle the same day showed:
+
+- `curl` HEAD returned 200, with both curl's default User-Agent and
+  `Mozilla/5.0`;
+- Python's `urllib`, sending its default `Python-urllib/3.13`, got 403.
+
+The server reported the expected size (5264982680) and ETag
+(`eefca59f2cede9c3fc5b6befbfec275e`). MVTec's server refuses Python's default
+User-Agent; the archive itself had not changed. The 403 reproduced locally.
+
+**The fix.** `fsad.data.fetch` now sends its own, honest User-Agent on every
+request, HEAD and GET:
+
+```
+fewshot-anomaly-dino-fetch/<version> (+https://github.com/1ow1atency/fewshot-anomaly-dino)
+```
+
+It is the module constant `USER_AGENT`. It is never a browser string. A HEAD
+with it returned 200 with the recorded size and ETag (2026-12-27).
+
+To check it again from a machine with network:
+
+```bash
+FSAD_NETWORK_TESTS=1 .venv/bin/python -m pytest tests/test_fetch.py -k official
+```
+
+That test sends one HEAD request and downloads nothing.
+
+**If a fetch fails again**, the error names the HTTP status, the method, the
+URL and the User-Agent that was sent:
+
+- **403 with this User-Agent:** the server's policy has changed. Do not switch
+  to a browser string. Record it here and ask MVTec, or download through their
+  website.
+- **A different ETag or size:** MVTec re-uploaded the archive. The fetch stops
+  before downloading, so `docs/datasets.md` §1.6 can be checked first.
