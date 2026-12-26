@@ -182,6 +182,10 @@ stands unchanged: DEV holds `capsule`, `screw` and `transistor`.
   form; MVTec's terms must still be accepted on the page before downloading.
   `scripts/fetch_mvtec.py` (Kaggle only) refuses to run without that
   confirmation. Headers re-read 2026-12-23 with a HEAD request: unchanged.
+  The server refuses Python's default `Python-urllib/3.x` User-Agent with
+  HTTP 403 (seen on Kaggle and reproduced locally, 2026-12-27). With the
+  fetch's own User-Agent (`fsad.data.fetch.USER_AGENT`) a HEAD returned 200,
+  with the same size and ETag (issue #9).
 - **Size: 5,264,982,680 bytes = 4.90 GiB (5.26 GB)** **[header]**
 - **Last-Modified:** Fri, 27 Nov 2026 14:07:04 GMT **[header]**
 - **ETag:** `eefca59f2cede9c3fc5b6befbfec275e` **[header]**
