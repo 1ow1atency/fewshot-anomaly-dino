@@ -21,6 +21,13 @@ What is checked, and what stops the fetch:
    unpacked into a temporary directory next to the target and renamed into
    place only when complete. An existing target is never overwritten.
 
+Every request (HEAD and GET) sends :data:`USER_AGENT`, which names this project
+and links its repository. MVTec's server answers HTTP 403 to Python's default
+``Python-urllib/3.x`` User-Agent; it was seen on Kaggle and reproduced locally
+on 2026-12-27 (issue #9). The fetch identifies itself honestly and never poses
+as a browser. An HTTP error stops the fetch with the status code, the URL and
+the User-Agent in the message.
+
 The dataset licence (CC BY-NC-SA 4.0) is MVTec's; the person running the fetch
 must have accepted MVTec's terms on their website first. The server does not
 enforce that, so :func:`fetch_mvtec` requires the caller to say so.
@@ -31,19 +38,26 @@ from __future__ import annotations
 import hashlib
 import shutil
 import tarfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+from fsad import __version__
 from fsad.data.expected_counts import MVTEC_AD_ARCHIVE_BYTES, MVTEC_AD_ARCHIVE_MD5
 from fsad.data.integrity import verify_mvtec_archive
 from fsad.data.mvtec import MVTEC_CATEGORIES
 from fsad.utils.provenance import utc_now_iso
 
-__all__ = ["MVTEC_AD_URL", "FetchError", "download", "fetch_mvtec", "read_headers", "safe_extract"]
+__all__ = ["MVTEC_AD_URL", "USER_AGENT", "FetchError", "download", "fetch_mvtec", "read_headers", "safe_extract"]
 
 #: The archive behind MVTec's download form, as measured (docs/datasets.md §1.6).
 MVTEC_AD_URL = "https://mvtec-datasets.com/datasets/mvtec_anomaly_detection/mvtec_anomaly_detection.tar.xz"
+
+#: Sent on every request. Honest by design: it names the tool and links the
+#: repository, so the server's operators can see who is downloading and why.
+#: Never replace it with a browser string.
+USER_AGENT = f"fewshot-anomaly-dino-fetch/{__version__} (+https://github.com/1ow1atency/fewshot-anomaly-dino)"
 
 _CHUNK = 8 << 20
 Opener = Callable[..., Any]
@@ -53,9 +67,27 @@ class FetchError(RuntimeError):
     """The fetch stopped: a check failed, or it would overwrite something."""
 
 
+def _request(url: str, method: str) -> urllib.request.Request:
+    return urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
+
+
+def _open(opener: Opener, request: urllib.request.Request) -> Any:
+    """Open ``request``; an HTTP or connection error becomes a :class:`FetchError`
+    that names the status, the method, the URL and the User-Agent."""
+    ua = request.get_header("User-agent")
+    try:
+        return opener(request, timeout=60)
+    except urllib.error.HTTPError as exc:
+        raise FetchError(f"HTTP {exc.code} {exc.reason} for {request.get_method()} {request.full_url} "
+                         f"(User-Agent: {ua!r})") from exc
+    except urllib.error.URLError as exc:
+        raise FetchError(f"could not reach {request.full_url} for {request.get_method()}: {exc.reason} "
+                         f"(User-Agent: {ua!r})") from exc
+
+
 def read_headers(url: str, *, opener: Opener = urllib.request.urlopen) -> dict[str, Any]:
     """ETag (quotes stripped), Content-Length and Last-Modified from a HEAD request."""
-    with opener(urllib.request.Request(url, method="HEAD"), timeout=60) as resp:
+    with _open(opener, _request(url, "HEAD")) as resp:
         h = resp.headers
         length = h.get("Content-Length")
         return {"etag": (h.get("ETag") or "").strip('"') or None,
@@ -72,7 +104,7 @@ def download(url: str, dest: Path, *, expected_bytes: int, opener: Opener = urll
     part = dest.with_name(dest.name + ".part")
     dest.parent.mkdir(parents=True, exist_ok=True)
     digest, n = hashlib.md5(), 0
-    with opener(urllib.request.Request(url), timeout=60) as resp, open(part, "wb") as fh:
+    with _open(opener, _request(url, "GET")) as resp, open(part, "wb") as fh:
         while block := resp.read(_CHUNK):
             fh.write(block)
             digest.update(block)

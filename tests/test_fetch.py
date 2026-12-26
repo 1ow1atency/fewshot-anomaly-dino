@@ -1,16 +1,22 @@
 """The MVTec fetch, against a fake server and a tiny archive built from the fake
-dataset. No network; nothing is downloaded."""
+dataset. No network; nothing is downloaded, except that one test HEADs the
+official URL when FSAD_NETWORK_TESTS=1."""
 
 from __future__ import annotations
 
 import hashlib
 import io
+import os
 import tarfile
+import urllib.error
+import urllib.request
+from email.message import Message
 from pathlib import Path
 
 import pytest
 
-from fsad.data.fetch import FetchError, fetch_mvtec, safe_extract
+from fsad.data.expected_counts import MVTEC_AD_ARCHIVE_BYTES, MVTEC_AD_ARCHIVE_MD5
+from fsad.data.fetch import MVTEC_AD_URL, USER_AGENT, FetchError, fetch_mvtec, read_headers, safe_extract
 from fsad.data.integrity import check_mvtec
 
 
@@ -18,12 +24,13 @@ class FakeServer:
     """Stands in for urllib.request.urlopen: HEAD gives headers, GET the bytes."""
 
     def __init__(self, body: bytes, *, etag: str | None = None, length: int | None = None):
-        self.body, self.gets = body, 0
+        self.body, self.gets, self.requests = body, 0, []
         self.etag = etag if etag is not None else hashlib.md5(body).hexdigest()
         self.length = length if length is not None else len(body)
 
     def __call__(self, request, timeout=None):
         server = self
+        self.requests.append(request)
 
         class Resp(io.BytesIO):
             headers = {"ETag": f'"{server.etag}"', "Content-Length": str(server.length),
@@ -147,3 +154,62 @@ def test_script_refuses_without_licence_acceptance(tmp_path, capsys):
     assert mod.main(["--data-root", str(tmp_path / "d"), "--work-dir", str(tmp_path / "w"),
                      "--mvtec-licence-accepted", "no"]) == 1
     assert "accept" in capsys.readouterr().err
+
+
+def test_every_request_sends_the_project_user_agent(tmp_path, fake_mvtec):
+    """MVTec's server returns 403 to Python's default User-Agent (issue #9)."""
+    server = FakeServer(_archive(fake_mvtec.root, wrap=None))
+    _fetch(tmp_path, server)
+    methods = [r.get_method() for r in server.requests]
+    assert methods == ["HEAD", "GET"]
+    for r in server.requests:
+        assert r.get_header("User-agent") == USER_AGENT
+
+
+def test_user_agent_is_honest():
+    assert USER_AGENT.startswith("fewshot-anomaly-dino-fetch/")
+    assert "github.com/1ow1atency/fewshot-anomaly-dino" in USER_AGENT
+    assert "Mozilla" not in USER_AGENT and "Python-urllib" not in USER_AGENT
+
+
+@pytest.mark.parametrize("method", ["HEAD", "GET"])
+def test_http_errors_name_status_url_and_user_agent(tmp_path, fake_mvtec, method):
+    body = _archive(fake_mvtec.root, wrap=None)
+    ok = FakeServer(body)
+
+    def server(request, timeout=None):
+        if request.get_method() == method:
+            raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", Message(), None)
+        return ok(request, timeout)
+
+    server.body = body
+    with pytest.raises(FetchError) as info:
+        _fetch(tmp_path, server)
+    msg = str(info.value)
+    assert "HTTP 403 Forbidden" in msg and f"{method} https://example.invalid/" in msg
+    assert repr(USER_AGENT) in msg
+
+
+def test_connection_errors_name_url_and_user_agent():
+    def server(request, timeout=None):
+        raise urllib.error.URLError("name resolution failed")
+
+    with pytest.raises(FetchError, match="could not reach https://example.invalid/x for HEAD") as info:
+        read_headers("https://example.invalid/x", opener=server)
+    assert repr(USER_AGENT) in str(info.value)
+
+
+@pytest.mark.skipif(os.environ.get("FSAD_NETWORK_TESTS") != "1",
+                    reason="set FSAD_NETWORK_TESTS=1 to HEAD the official MVTec AD URL")
+def test_official_server_accepts_our_user_agent():
+    """A HEAD request only; nothing is downloaded. Size and ETag must be the
+    values recorded in docs/datasets.md §1.6 (fsad.data.expected_counts)."""
+    headers = read_headers(MVTEC_AD_URL)                     # raises FetchError on 403
+    assert headers["content_length"] == MVTEC_AD_ARCHIVE_BYTES == 5264982680
+    assert headers["etag"] == MVTEC_AD_ARCHIVE_MD5 == "eefca59f2cede9c3fc5b6befbfec275e"
+
+
+def test_recorded_archive_values_match_the_docs():
+    text = (Path(__file__).resolve().parents[1] / "docs" / "datasets.md").read_text()
+    assert f"{MVTEC_AD_ARCHIVE_BYTES:,}" in text or str(MVTEC_AD_ARCHIVE_BYTES) in text
+    assert MVTEC_AD_ARCHIVE_MD5 in text
