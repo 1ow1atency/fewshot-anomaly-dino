@@ -49,7 +49,8 @@ from fsad.data.integrity import verify_mvtec_archive
 from fsad.data.mvtec import MVTEC_CATEGORIES
 from fsad.utils.provenance import utc_now_iso
 
-__all__ = ["MVTEC_AD_URL", "USER_AGENT", "FetchError", "download", "fetch_mvtec", "read_headers", "safe_extract"]
+__all__ = ["MVTEC_AD_URL", "USER_AGENT", "FetchError", "download", "extract_dataset", "fetch_mvtec",
+           "read_headers", "safe_extract"]
 
 #: The archive behind MVTec's download form, as measured (docs/datasets.md §1.6).
 MVTEC_AD_URL = "https://mvtec-datasets.com/datasets/mvtec_anomaly_detection/mvtec_anomaly_detection.tar.xz"
@@ -136,6 +137,33 @@ def _dataset_root(unpacked: Path) -> Path:
                      f"{sorted(p.name for p in entries)[:10]})")
 
 
+def extract_dataset(archive: Path, data_root: Path, subdir: str = "mvtec_anomaly_detection") -> Path:
+    """Unpack ``archive`` into ``data_root / subdir`` and return that path.
+
+    The tree is unpacked into a hidden ``.<subdir>.partial`` directory beside
+    the target and renamed into place only when complete; the partial
+    directory is removed whether or not extraction succeeds. The target must
+    be absent or an empty directory.
+    """
+    target = Path(data_root) / subdir
+    if target.is_symlink() or (target.exists() and any(target.iterdir())):
+        raise FetchError(f"{target} exists and is not empty; it is never overwritten")
+    partial = target.parent / f".{subdir}.partial"
+    if partial.exists():
+        shutil.rmtree(partial)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        safe_extract(archive, partial)
+        root = _dataset_root(partial)
+        if target.exists():
+            target.rmdir()                               # empty, checked above
+        root.replace(target)
+    finally:
+        if partial.exists():
+            shutil.rmtree(partial)
+    return target
+
+
 def fetch_mvtec(
     data_root: Path,
     *,
@@ -152,8 +180,10 @@ def fetch_mvtec(
     """Download, verify and unpack MVTec AD into ``data_root / subdir``.
 
     The archive goes to ``work_dir`` (on Kaggle a scratch disk that is not
-    saved as output) and is deleted afterwards unless ``keep_archive``. Returns
-    a report of what was checked, for the notebook to save.
+    saved as output) and is deleted afterwards unless ``keep_archive``. The
+    Kaggle fetch notebook keeps it: the archive, not the extracted tree, is
+    what it saves, because Kaggle keeps at most 500 output files (ADR-016).
+    Returns a report of what was checked, for the notebook to save.
     """
     if not accepted_licence:
         raise FetchError(
@@ -188,17 +218,7 @@ def fetch_mvtec(
     if not check.ok:
         raise FetchError(f"archive check failed, archive kept for inspection: {check.problems}")
 
-    partial = target.parent / f".{subdir}.partial"
-    if partial.exists():
-        shutil.rmtree(partial)
-    safe_extract(archive, partial)
-    root = _dataset_root(partial)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if target.exists():
-        target.rmdir()                                   # empty, checked above
-    root.replace(target)
-    if partial.exists():
-        shutil.rmtree(partial)
+    extract_dataset(archive, Path(data_root), subdir)
     if not keep_archive:
         archive.unlink()
     report.update(target=str(target), archive_kept=keep_archive, finished_utc=utc_now_iso())
