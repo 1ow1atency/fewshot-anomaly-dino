@@ -113,7 +113,8 @@ def render(cmp: dict, timing: dict, envs: list[dict], staging: list[dict], *, re
                   "(the record's timestamps have one-second resolution).",
                   f"- Unpacked: {st['footprint']['files']} files, {st['footprint']['member_bytes']} bytes."]
     lines += ["", "## Provenance", "",
-              f"- Read from `{results_dir}`: {len(files)} files, listed with SHA-256 in the `.json`.",
+              f"- Inputs: {len(files)} files (the results under `{results_dir}`, the progress log and "
+              "the environment and data-staging records), listed with SHA-256 in the `.json`.",
               f"- Written by `scripts/compare_precision.py` at commit {provenance['git_commit']} "
               f"(dirty: {provenance['git_dirty']}, exploratory: {provenance['exploratory']}).", ""]
     return "\n".join(lines)
