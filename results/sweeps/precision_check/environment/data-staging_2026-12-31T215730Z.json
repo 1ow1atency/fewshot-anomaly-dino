@@ -1,0 +1,421 @@
+{
+  "archive_check": {
+    "counts": [],
+    "dataset": "mvtec_ad_archive",
+    "failures": [],
+    "notes": [
+      "computed MD5 eefca59f2cede9c3fc5b6befbfec275e; compared against ETag eefca59f2cede9c3fc5b6befbfec275e"
+    ],
+    "ok": true,
+    "root": "/kaggle/input/datasets/<kaggle-user>/<dataset>/mvtec_data/mvtec_anomaly_detection.tar.xz"
+  },
+  "data_root": "/tmp/mvtec_data",
+  "dataset": "/tmp/mvtec_data/mvtec_anomaly_detection",
+  "disk": {
+    "checked_at": "/tmp",
+    "free_bytes": 2683662770176,
+    "required_bytes": 5822218240
+  },
+  "finished_utc": "2026-12-31T21:59:00+00:00",
+  "footprint": {
+    "dirs": 236,
+    "files": 6644,
+    "member_bytes": 5271247124,
+    "required_bytes": 5285347328
+  },
+  "found": {
+    "archives": [
+      "/kaggle/input/datasets/<kaggle-user>/<dataset>/mvtec_data/mvtec_anomaly_detection.tar.xz"
+    ],
+    "trees": []
+  },
+  "git_commit": "7f543337522adab95b13b615717b3348203ecf94",
+  "integrity": {
+    "counts": [
+      {
+        "actual": 209,
+        "expected": 209,
+        "name": "bottle/train/good",
+        "ok": true
+      },
+      {
+        "actual": 20,
+        "expected": 20,
+        "name": "bottle/test/good",
+        "ok": true
+      },
+      {
+        "actual": 63,
+        "expected": 63,
+        "name": "bottle/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 63,
+        "expected": 63,
+        "name": "bottle/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 224,
+        "expected": 224,
+        "name": "cable/train/good",
+        "ok": true
+      },
+      {
+        "actual": 58,
+        "expected": 58,
+        "name": "cable/test/good",
+        "ok": true
+      },
+      {
+        "actual": 92,
+        "expected": 92,
+        "name": "cable/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 92,
+        "expected": 92,
+        "name": "cable/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 219,
+        "expected": 219,
+        "name": "capsule/train/good",
+        "ok": true
+      },
+      {
+        "actual": 23,
+        "expected": 23,
+        "name": "capsule/test/good",
+        "ok": true
+      },
+      {
+        "actual": 109,
+        "expected": 109,
+        "name": "capsule/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 109,
+        "expected": 109,
+        "name": "capsule/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 280,
+        "expected": 280,
+        "name": "carpet/train/good",
+        "ok": true
+      },
+      {
+        "actual": 28,
+        "expected": 28,
+        "name": "carpet/test/good",
+        "ok": true
+      },
+      {
+        "actual": 89,
+        "expected": 89,
+        "name": "carpet/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 89,
+        "expected": 89,
+        "name": "carpet/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 264,
+        "expected": 264,
+        "name": "grid/train/good",
+        "ok": true
+      },
+      {
+        "actual": 21,
+        "expected": 21,
+        "name": "grid/test/good",
+        "ok": true
+      },
+      {
+        "actual": 57,
+        "expected": 57,
+        "name": "grid/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 57,
+        "expected": 57,
+        "name": "grid/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 391,
+        "expected": 391,
+        "name": "hazelnut/train/good",
+        "ok": true
+      },
+      {
+        "actual": 40,
+        "expected": 40,
+        "name": "hazelnut/test/good",
+        "ok": true
+      },
+      {
+        "actual": 70,
+        "expected": 70,
+        "name": "hazelnut/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 70,
+        "expected": 70,
+        "name": "hazelnut/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 245,
+        "expected": 245,
+        "name": "leather/train/good",
+        "ok": true
+      },
+      {
+        "actual": 32,
+        "expected": 32,
+        "name": "leather/test/good",
+        "ok": true
+      },
+      {
+        "actual": 92,
+        "expected": 92,
+        "name": "leather/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 92,
+        "expected": 92,
+        "name": "leather/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 220,
+        "expected": 220,
+        "name": "metal_nut/train/good",
+        "ok": true
+      },
+      {
+        "actual": 22,
+        "expected": 22,
+        "name": "metal_nut/test/good",
+        "ok": true
+      },
+      {
+        "actual": 93,
+        "expected": 93,
+        "name": "metal_nut/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 93,
+        "expected": 93,
+        "name": "metal_nut/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 267,
+        "expected": 267,
+        "name": "pill/train/good",
+        "ok": true
+      },
+      {
+        "actual": 26,
+        "expected": 26,
+        "name": "pill/test/good",
+        "ok": true
+      },
+      {
+        "actual": 141,
+        "expected": 141,
+        "name": "pill/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 141,
+        "expected": 141,
+        "name": "pill/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 320,
+        "expected": 320,
+        "name": "screw/train/good",
+        "ok": true
+      },
+      {
+        "actual": 41,
+        "expected": 41,
+        "name": "screw/test/good",
+        "ok": true
+      },
+      {
+        "actual": 119,
+        "expected": 119,
+        "name": "screw/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 119,
+        "expected": 119,
+        "name": "screw/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 230,
+        "expected": 230,
+        "name": "tile/train/good",
+        "ok": true
+      },
+      {
+        "actual": 33,
+        "expected": 33,
+        "name": "tile/test/good",
+        "ok": true
+      },
+      {
+        "actual": 84,
+        "expected": 84,
+        "name": "tile/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 84,
+        "expected": 84,
+        "name": "tile/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 60,
+        "expected": 60,
+        "name": "toothbrush/train/good",
+        "ok": true
+      },
+      {
+        "actual": 12,
+        "expected": 12,
+        "name": "toothbrush/test/good",
+        "ok": true
+      },
+      {
+        "actual": 30,
+        "expected": 30,
+        "name": "toothbrush/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 30,
+        "expected": 30,
+        "name": "toothbrush/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 213,
+        "expected": 213,
+        "name": "transistor/train/good",
+        "ok": true
+      },
+      {
+        "actual": 60,
+        "expected": 60,
+        "name": "transistor/test/good",
+        "ok": true
+      },
+      {
+        "actual": 40,
+        "expected": 40,
+        "name": "transistor/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 40,
+        "expected": 40,
+        "name": "transistor/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 247,
+        "expected": 247,
+        "name": "wood/train/good",
+        "ok": true
+      },
+      {
+        "actual": 19,
+        "expected": 19,
+        "name": "wood/test/good",
+        "ok": true
+      },
+      {
+        "actual": 60,
+        "expected": 60,
+        "name": "wood/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 60,
+        "expected": 60,
+        "name": "wood/ground_truth masks",
+        "ok": true
+      },
+      {
+        "actual": 240,
+        "expected": 240,
+        "name": "zipper/train/good",
+        "ok": true
+      },
+      {
+        "actual": 32,
+        "expected": 32,
+        "name": "zipper/test/good",
+        "ok": true
+      },
+      {
+        "actual": 119,
+        "expected": 119,
+        "name": "zipper/test/defective",
+        "ok": true
+      },
+      {
+        "actual": 119,
+        "expected": 119,
+        "name": "zipper/ground_truth masks",
+        "ok": true
+      }
+    ],
+    "dataset": "mvtec_ad",
+    "failures": [],
+    "notes": [],
+    "ok": true,
+    "root": "/tmp/mvtec_data/mvtec_anomaly_detection"
+  },
+  "integrity_inspected_images": true,
+  "ok": true,
+  "redaction": {
+    "fields_changed": [
+      "archive_check.root",
+      "found.archives[0]",
+      "source_path"
+    ],
+    "reason": "publication in the repository (PR #17): the paths named the Kaggle account and the private dataset",
+    "redacted_on": "2027-01-01",
+    "replacement": "the path prefix /kaggle/input/datasets/<Kaggle account>/<private dataset slug> was replaced by /kaggle/input/datasets/<kaggle-user>/<dataset>; the rest of each path is unchanged",
+    "summary": "paths in archive_check.root, found.archives[0], source_path had the Kaggle account and private dataset name replaced by `/kaggle/input/datasets/<kaggle-user>/<dataset>`; no other value was changed, and only this note was added.",
+    "unchanged": "every other key and value is exactly as scripts/stage_mvtec.py wrote it; this 'redaction' key is the only addition",
+    "unredacted_copy": "kept only in the Kaggle notebook output archive, not in the repository"
+  },
+  "search_root": "/kaggle/input",
+  "source": "archive",
+  "source_path": "/kaggle/input/datasets/<kaggle-user>/<dataset>/mvtec_data/mvtec_anomaly_detection.tar.xz",
+  "started_utc": "2026-12-31T21:57:30+00:00"
+}
