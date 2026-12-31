@@ -382,7 +382,22 @@ numbers are set beside published ones.
    - *Why a config, not a command-line flag.* The option is a config key rather
      than a command-line flag, because CLAUDE.md §3 makes the YAML the single
      source of truth for a run.
-   - *Pending.* Until the check is run, the fp16 effect is **TBD**.
+   - *Result* (2026-12-31, tag `run-precision-2027-01-01`, commit `7f54333`;
+     [results/reports/precision_check.md](../results/reports/precision_check.md),
+     written by `scripts/compare_precision.py`). The run had 15 float32/float16
+     pairs on screw, with k ∈ {1, 2, 4, 8, 16} and seeds 1000–1002. Largest
+     absolute difference, float16 − float32, on the 0–1 scale:
+     - image AUROC: 0.000204960, in one pair (k = 4, seed 1000); the other 14
+       pairs are identical. 0.000204960 = 1/(119 × 41): one anomalous–normal
+       pair of screw's 119 anomalous and 41 normal test images changed order;
+     - pixel AUROC: 0.000000798;
+     - AUPRO: 0.000003544;
+     - per-image anomaly score: 0.000027342.
+
+     No value was undefined.
+   - *No acceptance criterion was pre-registered.* This item said what to
+     record, not a threshold, so the result is recorded without a verdict.
+     Whether float16 stays the default is the author's decision, and is open.
 
 **Sanity check** (amended 2026-12-23). Two configs with purpose
 `sanity_check` reproduce the setting of AnomalyDINO's published MVTec AD
