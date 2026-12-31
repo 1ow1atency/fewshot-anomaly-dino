@@ -362,4 +362,4 @@ would have come close (at least 357, before its manifests).
 
 Now the clone lives in `/tmp`, and the session saves one verified
 `<sweep>_outputs.tar.gz` (section 2). Resume and `restore` read from it
-(section 3).
+(section 3). The design is recorded in ADR-017.
