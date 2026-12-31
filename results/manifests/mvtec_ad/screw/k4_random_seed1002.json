@@ -1,0 +1,34 @@
+{
+  "backbone": "dinov2_vits14",
+  "category": "screw",
+  "config_path": "/kaggle/working/fewshot-anomaly-dino/results/sweeps/precision_check/configs/float32/screw/k4_seed1002.yaml",
+  "config_sha256": "e733cc510b6440cff76fdcd670d9740faffbce2823e04193903927ab06184e31",
+  "created_utc": "2026-12-31T22:09:12+00:00",
+  "dataset": "mvtec_ad",
+  "exploratory": false,
+  "git_commit": "7f543337522adab95b13b615717b3348203ecf94",
+  "git_dirty": false,
+  "k": 4,
+  "masking": true,
+  "numpy_version": "2.1.3",
+  "pool_sha256": "f394030b8ced1ec42e442dd929cdc20f5af0b6979b92b4c6283d1030f384a80b",
+  "pool_size": 320,
+  "resolution": 448,
+  "schema_version": 1,
+  "seed": 1002,
+  "seed_scheme": "candidate order: argsort of PCG64(SeedSequence([seed, h(dataset), h(category), h('order')])).random_raw(n) over the pool sorted by relpath; strategy rng: same entropy with h('strategy'); h = first 8 bytes of SHA-256, big-endian",
+  "strategy": "random",
+  "support_files": [
+    "screw/train/good/105.png",
+    "screw/train/good/219.png",
+    "screw/train/good/220.png",
+    "screw/train/good/319.png"
+  ],
+  "support_order": [
+    "screw/train/good/319.png",
+    "screw/train/good/105.png",
+    "screw/train/good/220.png",
+    "screw/train/good/219.png"
+  ],
+  "support_sha256": "8654f6a1c32e6247204b1478181f0921d6d8b902ae7fb7cb5fcbb3c1052821c6"
+}
