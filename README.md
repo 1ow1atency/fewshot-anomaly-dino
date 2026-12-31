@@ -109,7 +109,4 @@ to show: [docs/datasets.md §5](docs/datasets.md#5-licence-consequences-for-a-pu
 This is a description of how the project treats these licences, not legal
 advice; the licence texts themselves govern.
 
-## How this project is developed
 
-Development uses AI coding assistance (Claude Code) under the project rules in
-[CLAUDE.md](CLAUDE.md). The author makes and reviews every research decision.
