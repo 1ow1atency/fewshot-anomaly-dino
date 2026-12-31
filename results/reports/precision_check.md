@@ -58,8 +58,9 @@ Full-precision values for both variants are in the `.json` file beside this repo
 - 2026-12-31T21:57:30+00:00 to 2026-12-31T21:59:00+00:00: 90 s (the record's timestamps have one-second resolution).
 - Unpacked: 6644 files, 5271247124 bytes.
 - Free space at `/tmp` before extraction: 2683662770176 bytes (required: 5822218240).
+- **Redacted record:** paths in archive_check.root, found.archives[0], source_path had the Kaggle account and private dataset name replaced by `/kaggle/input/datasets/<kaggle-user>/<dataset>`; no other value was changed, and only this note was added.
 
 ## Provenance
 
 - Inputs: 33 files (the results under `results/sweeps/precision_check/results`, the progress log and the environment and data-staging records), listed with SHA-256 in the `.json`.
-- Written by `scripts/compare_precision.py` at commit 21d7fba00f977424cfcc333d180a4238acd38778 (dirty: False, exploratory: False).
+- Written by `scripts/compare_precision.py` at commit 6bed05ac11521a3069cb1492363095940f449618 (dirty: False, exploratory: False).

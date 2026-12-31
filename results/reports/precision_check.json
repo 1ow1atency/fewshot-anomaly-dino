@@ -53,7 +53,7 @@
     },
     {
       "path": "results/sweeps/precision_check/environment/data-staging_2026-12-31T215730Z.json",
-      "sha256": "56a041220713f25cba28f9de397a4fd07a06ef6c81a9bc7009d6dc046592ced5"
+      "sha256": "b528877d82a34913466edb6e16e668a00370b7fafe57c8b9f0657f3449e6ece1"
     },
     {
       "path": "results/sweeps/precision_check/progress.jsonl",
@@ -191,7 +191,7 @@
   "reference": "float32",
   "report_provenance": {
     "exploratory": false,
-    "git_commit": "21d7fba00f977424cfcc333d180a4238acd38778",
+    "git_commit": "6bed05ac11521a3069cb1492363095940f449618",
     "git_dirty": false
   },
   "rows": [
@@ -606,6 +606,19 @@
       "n_archives_found": 1,
       "n_trees_found": 0,
       "ok": true,
+      "redaction": {
+        "fields_changed": [
+          "archive_check.root",
+          "found.archives[0]",
+          "source_path"
+        ],
+        "reason": "publication in the repository (PR #17): the paths named the Kaggle account and the private dataset",
+        "redacted_on": "2027-01-01",
+        "replacement": "the path prefix /kaggle/input/datasets/<Kaggle account>/<private dataset slug> was replaced by /kaggle/input/datasets/<kaggle-user>/<dataset>; the rest of each path is unchanged",
+        "summary": "paths in archive_check.root, found.archives[0], source_path had the Kaggle account and private dataset name replaced by `/kaggle/input/datasets/<kaggle-user>/<dataset>`; no other value was changed, and only this note was added.",
+        "unchanged": "every other key and value is exactly as scripts/stage_mvtec.py wrote it; this 'redaction' key is the only addition",
+        "unredacted_copy": "kept only in the Kaggle notebook output archive, not in the repository"
+      },
       "seconds": 90.0,
       "source": "archive",
       "started_utc": "2026-12-31T21:57:30+00:00"
