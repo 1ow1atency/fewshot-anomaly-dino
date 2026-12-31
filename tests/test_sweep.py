@@ -422,3 +422,37 @@ def test_precision_sweep_differs_only_in_dtype():
         cfg["features"].pop("cache_dtype")
         by_variant.setdefault((r.k, r.seed), []).append(cfg)
     assert all(len(v) == 2 and v[0] == v[1] for v in by_variant.values())
+
+
+def test_progress_lines_reach_a_pipe_while_the_sweep_runs(tmp_path):
+    """Under a notebook the sweep's stdout is a pipe, which Python buffers in
+    8 KB blocks. The default echo flushes each line, so progress is visible
+    before the process ends, even without PYTHONUNBUFFERED."""
+    import inspect
+    import os
+    import subprocess
+    import sys
+
+    from fsad.sweep.runner import flushed_print, run_sweep
+
+    assert inspect.signature(run_sweep).parameters["echo"].default is flushed_print
+    child = ("import time\n"
+             "from pathlib import Path\n"
+             "from fsad.sweep.runner import ProgressLog, flushed_print\n"
+             f"ProgressLog(Path({str(tmp_path / 'p.jsonl')!r}), flushed_print).event('run_done', k=1)\n"
+             "time.sleep(30)\n")
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}
+    import time
+
+    start = time.monotonic()
+    proc = subprocess.Popen([sys.executable, "-c", child], stdout=subprocess.PIPE, text=True, env=env)
+    try:
+        line = proc.stdout.readline()                  # blocks until the line arrives
+        waited = time.monotonic() - start
+    finally:
+        proc.kill()
+        proc.wait()
+    # A buffered line would arrive only at exit, after the child's 30 s sleep.
+    # (poll() cannot tell: at exit the line arrives before the process is reaped.)
+    assert waited < 15, f"the line arrived after {waited:.1f} s, i.e. at exit"
+    assert line.strip() == "[sweep] run_done k=1"

@@ -85,6 +85,13 @@ class SweepOutcome:
     dry_run: bool = False
 
 
+def flushed_print(message: str) -> None:
+    """The default ``echo``: printed and flushed at once. Under a notebook the
+    sweep's stdout is a pipe, which Python buffers in 8 KB blocks; without the
+    flush a whole sweep's progress lines can stay hidden until it ends."""
+    print(message, flush=True)
+
+
 class ProgressLog:
     """Append-only JSON lines, one event per line, flushed as written."""
 
@@ -157,7 +164,7 @@ def run_sweep(
     *,
     exploratory: bool = False,
     dry_run: bool = False,
-    echo: Callable[[str], None] = print,
+    echo: Callable[[str], None] = flushed_print,
 ) -> SweepOutcome:
     """Run (or resume) the sweep and return what was done."""
     provenance = run_provenance(exploratory=exploratory)       # first: ADR-012

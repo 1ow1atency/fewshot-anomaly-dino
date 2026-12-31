@@ -11,9 +11,10 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-016 are Decided; where one was
+built on it without a decision. ADR-001 to ADR-017 are Decided; where one was
 first drafted as a proposal, its status line says so. ADR-015 was approved on
-2026-12-23; ADR-016 on 2026-12-27. **As of 2026-12-27 every entry is Decided.**
+2026-12-23; ADR-016 on 2026-12-27; ADR-017 on 2027-01-01. **As of 2027-01-01 every
+entry is Decided.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
 run or reported, the constraint is repeated in
@@ -37,6 +38,68 @@ run or reported, the constraint is repeated in
 | ADR-014 | Patch-kNN conventions, augmentation, and deviations from AnomalyDINO / PatchCore | **Decided** |
 | ADR-015 | Sweep outputs are committed; one sweep directory, one commit; resume rules | **Decided** |
 | ADR-016 | MVTec AD moves between Kaggle notebooks as one verified archive (500-file output limit) | **Decided** |
+| ADR-017 | A notebook 02 session saves one verified, cumulative archive of its outputs | **Decided** |
+
+---
+
+## ADR-017 — A notebook 02 session saves one verified, cumulative archive
+
+**Status: Decided** (Ali Ekram, 2027-01-01, in the review of PR #14). Drafted
+by Claude for issue #13.
+
+**What forced it.**
+
+- **The 500-file limit.** Kaggle keeps at most 500 files of a notebook's saved
+  output and drops the rest without an error (ADR-016). Notebook 02 saved its
+  whole clone (117 tracked files) plus a config and a results file per run.
+  Stage B (225 runs) would have passed the limit on those alone, with at least
+  567 files. Stage A was close, with at least 357 before manifests.
+- **Resume depended on that output.** A sweep resumed by reading the saved
+  tree, so a silently cut output would have broken both the results and the
+  resume.
+- **Sessions die.** A session can also be killed at the 12-hour limit, or stop
+  at a failing step. Anything not yet saved is then lost.
+
+**Decision.**
+
+1. **One file of output.** Notebook 02 clones into `/tmp` and saves only
+   `/kaggle/working/<sweep>_outputs.tar.gz`. That file holds every non-hidden
+   file under `results/sweeps/<name>/` and `results/manifests/`. The number of
+   output files no longer depends on the number of runs.
+2. **One session command.** The notebook's steps run inside one process,
+   `kaggle_env.py session`, as the same script calls. The archive is written:
+   - during the sweep, when `progress.jsonl` changes, at most once a minute;
+   - at the end;
+   - on a failing step, SIGTERM or Ctrl-C.
+
+   A killed session should keep everything up to roughly the last finished run.
+   A failing notebook cell stops "Run All", so per-cell packing could not
+   cover failures.
+3. **Cumulative archives.** Each session packs the whole sweep directory,
+   including what it restored from the previous session. The latest archive is
+   always the complete one, and resuming needs only that single file.
+4. **The file list is inside the archive.** The first member,
+   `outputs_manifest.json`, lists every file with its size and SHA-256.
+   - Each write goes to `.part`, is read back and verified, and only then
+     replaces the previous archive. A kill mid-write leaves the previous
+     archive intact.
+   - Restore refuses a truncated or corrupt stream, or a missing, extra,
+     changed or out-of-place file, before copying anything. Nothing is ever
+     overwritten.
+   - A separate list file could fall out of step with the archive if a session
+     died between the two writes. A list inside the archive cannot.
+
+**What it commits us to.**
+
+- **Results come back through the archive.** `kaggle_env.py restore --from`
+  takes the archive, verifies it, and applies the never-overwrite rule.
+- **The PR #12 notebook keeps working.** Its saved clone can still be restored,
+  unverified, with a warning. Its scripts and options must keep existing
+  (`tests/test_notebooks.py`).
+- **Unverified Kaggle behaviour.** Whether Kaggle keeps output from a session
+  stopped at the time limit, and whether it unpacks a `.tar.gz` passed in as
+  Notebook Output, is not verified. Restore accepts an unpacked archive and
+  checks it against the same manifest. The first long run settles both.
 
 ---
 
