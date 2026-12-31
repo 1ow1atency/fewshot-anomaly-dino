@@ -103,6 +103,9 @@ def test_staging_summary_drops_paths():
     s = staging_summary(rec)
     assert s["seconds"] == 90.0 and s["source"] == "archive" and s["n_trees_found"] == 0
     assert s["disk"] == {"checked_at": "/tmp", "free_bytes": 100, "required_bytes": 50}
+    assert s["redaction"] is None
+    rec["redaction"] = {"summary": "paths replaced"}
+    assert staging_summary(rec)["redaction"] == {"summary": "paths replaced"}
     assert "someone" not in json.dumps(s)
 
 

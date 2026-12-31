@@ -114,6 +114,9 @@ def render(cmp: dict, timing: dict, envs: list[dict], staging: list[dict], *, re
                   f"- Unpacked: {st['footprint']['files']} files, {st['footprint']['member_bytes']} bytes.",
                   f"- Free space at `{st['disk']['checked_at']}` before extraction: {st['disk']['free_bytes']} "
                   f"bytes (required: {st['disk']['required_bytes']})."]
+        red = st.get("redaction")
+        lines.append(f"- **Redacted record:** {red['summary']}" if red else
+                     "- The data-staging record is unredacted.")
     lines += ["", "## Provenance", "",
               f"- Inputs: {len(files)} files (the results under `{results_dir}`, the progress log and "
               "the environment and data-staging records), listed with SHA-256 in the `.json`.",

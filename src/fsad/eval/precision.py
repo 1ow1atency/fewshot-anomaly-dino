@@ -165,7 +165,9 @@ def timing_summary(progress: Sequence[Mapping[str, Any]],
 
 def staging_summary(staging: Mapping[str, Any]) -> dict[str, Any]:
     """What the data-staging record says, without its paths (they name the
-    Kaggle account and dataset)."""
+    Kaggle account and dataset). A ``redaction`` note in the record (see the
+    committed precision-check record) is passed through, so the report says
+    that the record was redacted and how."""
     return {"source": staging.get("source"), "ok": staging.get("ok"),
             "started_utc": staging.get("started_utc"), "finished_utc": staging.get("finished_utc"),
             "seconds": (_utc(staging["finished_utc"]) - _utc(staging["started_utc"])).total_seconds()
@@ -176,4 +178,5 @@ def staging_summary(staging: Mapping[str, Any]) -> dict[str, Any]:
             "integrity_ok": (staging.get("integrity") or {}).get("ok"),
             "integrity_inspected_images": staging.get("integrity_inspected_images"),
             "footprint": staging.get("footprint"),
-            "disk": {k: (staging.get("disk") or {}).get(k) for k in ("checked_at", "free_bytes", "required_bytes")}}
+            "disk": {k: (staging.get("disk") or {}).get(k) for k in ("checked_at", "free_bytes", "required_bytes")},
+            "redaction": staging.get("redaction")}
