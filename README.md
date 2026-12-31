@@ -1,99 +1,81 @@
 # Few-Shot Industrial Anomaly Detection using DINOv2 with Cross-Domain Generalization
 
-**Work in progress.** Project scaffolding only — no model, dataset, or training
-code yet, and no results.
+A detector sees only a handful of images of good parts, and then has to flag
+defective parts on a production line. This project builds such a detector on
+DINOv2 image features and asks how much of the performance reported for few-shot
+methods comes from the method itself, and how much from which few images happen
+to be picked and from configuration choices. It also asks whether a configuration
+chosen on MVTec AD still works, unchanged, on a second dataset, VisA.
 
-No experimental numbers appear in this README until they come from a results
-file produced by a script in [scripts/](scripts/), traceable to a config, a
-random seed, and a git commit hash. See [CLAUDE.md](CLAUDE.md) for the project
-rules this repository is held to.
+## Status
 
-## Layout
+**No main results exist yet.** The pipeline is built and tested; the experiments
+have not been run.
 
-```
-src/fsad/        library code (data, features, models, eval, utils)
-configs/         YAML experiment configs — the source of truth for a run
-scripts/         CLI entry points: extract, fit, evaluate
-notebooks/       thin Kaggle/Colab runners, no logic
-tests/           CPU smoke tests
-app/api/         FastAPI inference service
-app/ui/          Streamlit demo UI
-docker/          container recipes
-docs/            report sources and diagrams
-sweeps/          sweep grids expanded into individual runs by scripts/run_sweep.py
-results/         experiment outputs (gitignored except manifests, sweeps, reports)
-```
+Built and verified:
 
-## Background
+- **Metrics** (image AUROC, pixel AUROC, AUPRO), tested against reference values
+  produced by MVTec's official evaluation code.
+- **Data loading and support sampling** built so test images cannot leak in:
+  support images are drawn only from `train/good`, and the seed and the chosen
+  file names are saved with every run.
+- **A patch-kNN detector** following AnomalyDINO's conventions. Where it
+  deviates, the deviation is recorded in the decision log.
+- **A Kaggle pipeline:** the dataset is staged as one verified archive, and runs
+  resume, record their provenance and come back to the repository by pull
+  request.
 
-[docs/literature_review.md](docs/literature_review.md) surveys few-shot and
-zero-shot industrial anomaly detection, states what AnomalyDINO already
-establishes, and proposes candidate research gaps. Every paper there is verified
-against arXiv, a venue page, or the official repository; anything unverified is
-quarantined in its own section. Numbers quoted from papers are kept in a clearly
-labelled table and are **not** results of this project.
+Next:
 
-[docs/research_plan_summary.md](docs/research_plan_summary.md) is a one-page
-plain-language summary written for readers and recruiters.
-[docs/research_plan.md](docs/research_plan.md) is the full experiment plan —
-approved by the project author. It states which splits may be used for
-what, and why MVTec AD can only be a development set while VisA is the single
-frozen transfer test.
+1. Reproduce AnomalyDINO's few-shot MVTec AD result, against a pass criterion
+   written before any run ([docs/sanity_check.md](docs/sanity_check.md)).
+2. The main experiments on MVTec AD.
+3. The single, one-time transfer test on VisA.
+4. A small demo app.
 
-[docs/datasets.md](docs/datasets.md) surveys MVTec AD and VisA in full, with
-MVTec LOCO AD and MVTec AD 2 covered briefly as stretch goals. Every category
-name, image count, folder layout and licence there is verified against an
-official page, paper, evaluation script or download header, and each is marked
-with where it came from; what could not be verified is listed as TBD rather than
-filled in. It also records what the datasets' licences permit this public
-repository to show, which differs between MVTec (CC BY-NC-SA 4.0) and VisA
-(CC BY 4.0).
+**First measured result: precision check.** Caching features in float16 instead
+of float32 changed image AUROC by at most 0.000204960 on the 0–1 scale, across 15
+paired runs on MVTec AD's screw category. So float16 stays the default
+([report](results/reports/precision_check.md), [ADR-018](docs/decisions.md#adr-018--the-float16-feature-cache-stays-the-default)).
 
-[docs/decisions.md](docs/decisions.md) is the decision log: what was decided,
-what forced it, and what it commits the project to.
+Every number in this repository comes from a results file written by a script in
+[scripts/](scripts/), and records its config, seed and git commit. The rules are
+in [CLAUDE.md](CLAUDE.md).
 
-[docs/sanity_check.md](docs/sanity_check.md) pre-registers the pass criterion for
-reproducing AnomalyDINO's few-shot MVTec AD result. It was written before any run.
-[docs/kaggle_workflow.md](docs/kaggle_workflow.md) covers the whole loop for a run:
-tag a commit, run the Kaggle notebooks, resume, and bring results back by pull
-request.
+## Repository guide
 
-## Setup
+- [docs/research_plan_summary.md](docs/research_plan_summary.md): a one-page,
+  plain-language overview of the plan. The full plan is
+  [docs/research_plan.md](docs/research_plan.md).
+- [docs/literature_review.md](docs/literature_review.md): related work, and what
+  AnomalyDINO already establishes.
+- [docs/decisions.md](docs/decisions.md): the decision log. It records what was
+  decided, why, and what each decision commits the project to.
+- [docs/datasets.md](docs/datasets.md): MVTec AD and VisA, their layouts and
+  their licences.
+- [docs/kaggle_workflow.md](docs/kaggle_workflow.md): how a run goes from a
+  tagged commit to results in the repository.
 
-Primary platform is the Kaggle notebook image (**Python 3.13**); Google Colab
-is also Python 3.13. Local development uses the same version.
+## Running the tests
+
+Python 3.13, the version on Kaggle and Colab:
 
 ```bash
 python3.13 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt -e .
-pytest                       # CPU smoke test
+pytest
 ```
 
-[constraints-kaggle.txt](constraints-kaggle.txt) records what the Kaggle GPU
-image actually ships. It is a reference, not something to install from. To make
-a local pass real evidence that the code runs on Kaggle, align `torch` with it:
+**The tests run on a CPU and need no dataset.**
+- Tests that need a GPU are skipped without one.
+- Tests that need the network are skipped unless `FSAD_NETWORK_TESTS=1` is set.
 
-```bash
-pip install torch==2.11.0 torchvision==0.26.0 numpy==2.1.3 scipy==1.16.3 \
-            scikit-learn==1.6.1
-```
+To match Kaggle's library versions locally, see
+[constraints-kaggle.txt](constraints-kaggle.txt).
 
-The demo app stack is separate, so experiment runs do not install a web stack
-they never use:
-
-```bash
-pip install -r requirements-app.txt
-```
-
-## Data
-
-Datasets are never committed. Point `DATA_ROOT` at your local dataset
-directory:
-
-```bash
-export DATA_ROOT=/path/to/datasets
-```
+Datasets are never committed. Real runs read the dataset location from the
+`DATA_ROOT` environment variable.
 
 ## License
 
@@ -126,3 +108,8 @@ to show: [docs/datasets.md §5](docs/datasets.md#5-licence-consequences-for-a-pu
 
 This is a description of how the project treats these licences, not legal
 advice; the licence texts themselves govern.
+
+## How this project is developed
+
+Development uses AI coding assistance (Claude Code) under the project rules in
+[CLAUDE.md](CLAUDE.md). The author makes and reviews every research decision.
