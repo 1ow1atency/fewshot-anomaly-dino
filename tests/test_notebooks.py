@@ -97,10 +97,39 @@ def test_fetch_notebook_saves_the_archive_never_the_tree():
     assert re.search(r'"--integrity-report", OUT_DIR \+ "/integrity_report.json"', text)
 
 
-def test_sweep_notebook_stages_the_data_before_using_it():
+def test_sweep_notebook_saves_one_archive_and_nothing_else():
+    """Kaggle keeps at most 500 output files (issue #13): the clone, the data and
+    the feature cache live in /tmp, and the session writes one archive to
+    /kaggle/working. The order of its steps is tested in tests/test_session.py."""
     path = ROOT / "notebooks" / "kaggle_02_run_sweep.ipynb"
     params, text = _params(path), "\n".join(_code(path))
-    assert params["DATA_ROOT"].startswith("/tmp/") and params["DATASET_DIR"] == "/kaggle/input"
-    assert '"prepare", "--search", DATASET_DIR' in text and '"--data-root", DATA_ROOT' in text
-    assert text.index('"prepare"') < text.index('os.environ["DATA_ROOT"] = DATA_ROOT') \
-        < text.index('"scripts/run_sweep.py"')
+    assert params["OUT_DIR"] == "/kaggle/working" and params["DATASET_DIR"] == "/kaggle/input"
+    for scratch in ("REPO_DIR", "DATA_ROOT", "FEATURE_CACHE"):
+        assert params[scratch].startswith("/tmp/"), scratch
+    assert [k for k, v in params.items() if v.startswith("/kaggle/working")] == ["OUT_DIR"]
+    calls = re.findall(r'"scripts/[a-z_]+\.py", "([a-z-]+)"', text)
+    assert calls == ["check-clone", "install-missing", "session"]
+    assert '"--out-dir", OUT_DIR' in text and '"--resume-from", RESUME_FROM' in text
+
+
+# The calls notebook 02 made at PR #12 (merge 7f54333). The precision check may
+# still be run with that version of the notebook against newer code, so every
+# script, subcommand and option it used must keep existing.
+_PR12_NOTEBOOK_02_CALLS = [
+    ("scripts/kaggle_env.py", "check-clone", ["--tag"]),
+    ("scripts/kaggle_env.py", "install-missing", []),
+    ("scripts/kaggle_env.py", "report", ["--tag", "--sweep"]),
+    ("scripts/stage_mvtec.py", "prepare", ["--search", "--data-root", "--sweep"]),
+    ("scripts/check_datasets.py", None, ["--dataset"]),
+    ("scripts/kaggle_env.py", "restore", ["--from"]),
+    ("scripts/run_sweep.py", None, ["--sweep", "--dry-run"]),
+]
+
+
+@pytest.mark.parametrize("script,sub,flags", _PR12_NOTEBOOK_02_CALLS, ids=lambda x: str(x))
+def test_pr12_notebook_02_calls_still_exist(script, sub, flags):
+    source = (ROOT / script).read_text()
+    if sub is not None:
+        assert f'"{sub}"' in source
+    for flag in flags:
+        assert f'"{flag}"' in source, f"{script} lost {flag}"
