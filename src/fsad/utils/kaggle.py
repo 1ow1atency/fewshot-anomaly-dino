@@ -11,6 +11,11 @@
 - :func:`restore_outputs`: copy a previous session's sweep outputs and
   manifests back into a fresh clone, so a sweep cut off by the session limit
   resumes. Existing files are never overwritten; a differing file stops it.
+- :func:`restore_from`: the same, from whatever a previous session saved:
+  - its ``<sweep>_outputs.tar.gz``, verified against its manifest (issue #13);
+  - that archive unpacked by Kaggle, also verified;
+  - or, for output saved by notebook 02 before issue #13, the saved clone's
+    folder, which has no manifest and cannot be verified.
 """
 
 from __future__ import annotations
@@ -25,6 +30,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from fsad.utils.outputs_archive import (
+    ARCHIVE_SUFFIX,
+    MANIFEST_NAME,
+    OutputsArchiveError,
+    temporary_unpack,
+    verify_outputs_tree,
+)
 from fsad.utils.provenance import git_commit, git_is_dirty, repo_root, utc_now_iso
 
 __all__ = [
@@ -34,6 +46,7 @@ __all__ = [
     "environment_report",
     "install_plan",
     "requirement_status",
+    "restore_from",
     "restore_outputs",
 ]
 
@@ -190,3 +203,54 @@ def restore_outputs(source: Path, dest: Path | None = None) -> dict[str, int]:
         shutil.copy2(s, d)
         copied += 1
     return {"copied": copied, "identical": same}
+
+
+def _restore_archive(archive: Path, dest: Path | None) -> dict[str, Any]:
+    tmp, manifest = temporary_unpack(archive)
+    try:
+        counts = ({"copied": 0, "identical": 0} if manifest["n_files"] == 0
+                  else restore_outputs(Path(tmp.name), dest))
+    finally:
+        tmp.cleanup()
+    return {**counts, "source": str(archive), "kind": "archive", "verified": True,
+            "packed_utc": manifest["created_utc"], "reason": manifest["reason"]}
+
+
+def restore_from(source: Path | str, dest: Path | None = None) -> dict[str, Any]:
+    """Restore a previous session's outputs from ``source``.
+
+    ``source`` may be any of these:
+
+    - an outputs archive;
+    - a folder holding exactly one ``*_outputs.tar.gz``;
+    - a folder holding an unpacked archive (``outputs_manifest.json`` plus
+      ``results/``);
+    - a saved clone from before issue #13 (``results/`` without a manifest,
+      restored as before but unverified).
+
+    Every form goes through :func:`restore_outputs`, so nothing is
+    overwritten and a differing file stops the restore.
+    """
+    source = Path(source)
+    if source.is_file():
+        return _restore_archive(source, dest)
+    if not source.is_dir():
+        raise RuntimeError(f"{source} does not exist")
+    if (source / MANIFEST_NAME).is_file():
+        manifest = verify_outputs_tree(source)
+        counts = ({"copied": 0, "identical": 0} if manifest["n_files"] == 0
+                  else restore_outputs(source, dest))
+        return {**counts, "source": str(source), "kind": "unpacked archive", "verified": True,
+                "packed_utc": manifest["created_utc"], "reason": manifest["reason"]}
+    if (source / "results").is_dir():
+        return {**restore_outputs(source, dest), "source": str(source),
+                "kind": "saved clone without a manifest (notebook 02 before issue #13)", "verified": False}
+    archives = sorted(p for p in source.iterdir() if p.name.endswith(ARCHIVE_SUFFIX) and p.is_file())
+    if len(archives) == 1:
+        return _restore_archive(archives[0], dest)
+    if archives:
+        raise RuntimeError(f"{len(archives)} outputs archives in {source}: "
+                           f"{[p.name for p in archives]}; give the file itself")
+    raise RuntimeError(f"no outputs archive, unpacked archive or results/ folder in {source}; it holds "
+                       f"{sorted(p.name for p in source.iterdir())[:20]}")
+
