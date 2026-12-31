@@ -69,33 +69,66 @@ and follow the steps in its first cell:
 
 What it does, in order:
 
-1. Clones the tag, checks the clone, and installs what is missing. It does not
-   touch Kaggle's torch, torchvision, numpy, scipy or scikit-learn. If one of
-   those does not satisfy [requirements.txt](../requirements.txt), it stops.
-2. Writes an environment record into the sweep directory, under
-   `results/sweeps/<name>/environment/`. It holds the package versions (pillow
-   included), torch's CUDA build, and the GPU.
-3. Stages the dataset with `scripts/stage_mvtec.py prepare`:
-   - finds `mvtec_anomaly_detection.tar.xz` under `DATASET_DIR`;
-   - checks its size and MD5 against [datasets.md](datasets.md) §1.6;
-   - reads it to the end, to measure what it unpacks to and to catch a truncated
-     archive;
-   - checks there is room for that plus 512 MiB on `DATA_ROOT`'s disk;
-   - extracts it there and runs the full integrity check, every count and every
-     image header.
+1. Clones the tag into **`/tmp`**, checks the clone, and installs what is
+   missing. The clone is not part of the saved output. It does not touch
+   Kaggle's torch, torchvision, numpy, scipy or scikit-learn. If one of those
+   does not satisfy [requirements.txt](../requirements.txt), it stops.
+2. Runs **one session**, `scripts/kaggle_env.py session`
+   ([`fsad.utils.session`](../src/fsad/utils/session.py)). These are the steps
+   the notebook used to run cell by cell, each the same script call:
+   1. **Environment record**, into `results/sweeps/<name>/environment/`: the
+      package versions (pillow included), torch's CUDA build, and the GPU.
+   2. **Data staging**, with `scripts/stage_mvtec.py prepare`:
+      - finds `mvtec_anomaly_detection.tar.xz` under `DATASET_DIR`;
+      - checks its size and MD5 against [datasets.md](datasets.md) §1.6;
+      - reads it to the end, to measure what it unpacks to and to catch a
+        truncated archive;
+      - checks there is room for that plus 512 MiB on `DATA_ROOT`'s disk;
+      - extracts it there and runs the full integrity check, every count and
+        every image header.
 
-   Only then is `DATA_ROOT` set. If Kaggle has unpacked the archive in the
-   dataset, the extracted tree is linked instead and gets the same full check.
-   It cannot be checked by MD5, and the report says so. The report is saved as
-   `results/sweeps/<name>/environment/data-staging_<utc>.json`. Any failure
-   stops the notebook with the reason, and the report is still written.
+      If Kaggle has unpacked the archive in the dataset, the extracted tree is
+      linked instead and gets the same full check. It cannot be checked by MD5,
+      and the report says so. The report is saved as
+      `results/sweeps/<name>/environment/data-staging_<utc>.json`, even on
+      failure.
+   3. **Dataset check** (`check_datasets.py`), with `DATA_ROOT` set.
+   4. **Feature cache:** points `results/features` at `/tmp`. The cache is
+      large and never saved.
+   5. **Restore** of an earlier session's outputs, if `RESUME_FROM` is set
+      (section 3).
+   6. **Dry run:** validates every run and checks the disk estimate against
+      `disk.max_cache_gb` and free space.
+   7. **The sweep.**
 
-   The step then points `results/features` at `/tmp`. The feature cache is large
-   and never saved.
-4. Runs the sweep with `--dry-run`. This validates every run and checks the disk
-   estimate against `disk.max_cache_gb` and free space. Then it runs the sweep for
-   real.
-5. Packs `results/sweeps` and `results/manifests` into `<sweep>_outputs.tar.gz`.
+   The first failing step stops the session, and the cell fails with that step's
+   exit code.
+3. **Saves one file: `/kaggle/working/<sweep>_outputs.tar.gz`.** It holds
+   `results/sweeps/<name>/` and `results/manifests/`. That covers:
+   - `sweep.json`, the generated configs and the per-run results;
+   - `progress.jsonl`;
+   - the environment and data-staging records;
+   - the support manifests.
+
+   Its first member, `outputs_manifest.json`, lists every other file with its
+   size and SHA-256. Each time the archive is written, it is read back and
+   checked against that list before it replaces the previous one. It is
+   written:
+   - during the sweep, after each change to the progress log, at most once a
+     minute;
+   - at the end;
+   - when a step fails or the session is interrupted.
+
+   Kaggle keeps at most 500 output files (section 5), and this keeps the output
+   at one file whatever the sweep's size.
+
+To check an archive anywhere:
+`python scripts/kaggle_env.py verify --archive <sweep>_outputs.tar.gz`.
+
+**Notebook 02 as of PR #12** (clone in `/kaggle/working`, one cell per step)
+still works with newer code, and `tests/test_notebooks.py` keeps its calls valid.
+Use it only for `precision_check`: about 177 output files, under the limit. Its
+output is the whole clone plus a `<sweep>_outputs.tar.gz` without a manifest.
 
 **Order of sweeps:**
 
@@ -137,11 +170,27 @@ run:
 
 1. Start a new version of notebook 02 with the **same** `GIT_TAG` and `SWEEP`.
 2. **Add Input → Notebook Output**, and pick the previous version.
-3. Set `RESUME_FROM` to the previous output's repository folder:
-   `/kaggle/input/<notebook-slug>/fewshot-anomaly-dino`.
+3. Set `RESUME_FROM` to the previous version's archive:
+   `/kaggle/input/<notebook-slug>/<sweep>_outputs.tar.gz`. The folder holding it
+   works too, if it holds only one such archive.
 
-The restore step copies the earlier results back. It never overwrites a file, and
-it stops if a file differs. The sweep then does three things:
+The restore step first checks the archive against its manifest. A truncated or
+altered archive is refused before anything is copied. It then copies the earlier
+results back. It never overwrites a file, and it stops if a file differs. The new
+session's archive holds the earlier results as well as its own, so the latest
+archive is always the complete one.
+
+`restore --from` also accepts two other sources:
+
+- **The archive unpacked by Kaggle** (whether Kaggle unpacks a `.tar.gz` in a
+  Notebook Output input is not verified). This is a folder with
+  `outputs_manifest.json` and `results/`, and it is checked against the same
+  manifest.
+- **The output of notebook 02 as of PR #12:** the saved clone's
+  `fewshot-anomaly-dino` folder. It has no manifest, so it is restored as
+  before, unverified, with a warning.
+
+The sweep then does three things:
 
 - it skips every run whose results file passes all its checks: same commit, same
   sweep definition, same config hash, same seed, and a metric present;
@@ -149,8 +198,12 @@ it stops if a file differs. The sweep then does three things:
 - it refuses outright if the tag, the sweep file or the exploratory flag changed.
 
 **Not verified yet:** whether Kaggle keeps the output of a version that was
-stopped by the time limit. Results are written one file per run, as each run
-finishes, so whatever Kaggle keeps is usable. Check this on the first long run. If
+stopped by the time limit. The archive is rewritten, verified, after each change
+to the progress log, at most once a minute. If Kaggle keeps the output at all,
+the archive is the last complete one. That loses at most the runs of the last
+minute or so, which the resumed sweep runs again. A kill in the middle of a
+write leaves the previous archive plus a stray `.part` file, which restore
+ignores. Check this on the first long run. If
 Kaggle keeps nothing, split the sweep before it reaches the limit: run it as
 several sweep files with fewer categories each. A sanity sweep cannot simply be
 split: each stage of the criterion names exactly one sweep. Splitting one is a
@@ -166,16 +219,21 @@ Both are read from the first sweep's progress log and disk-usage lines.
 ## 4. Bring the results back
 
 1. Download `<sweep>_outputs.tar.gz` from the version's **Output** tab.
-2. Unpack it into a scratch directory, **not** into the repository. Then restore
-   it with the same never-overwrite check the notebook uses:
+2. Restore it straight from the download. It is checked against its manifest
+   first, then copied with the same never-overwrite check the notebook uses:
 
    ```bash
    git checkout main && git pull
-   git checkout -b results/precision-check-2026-12-23
-   mkdir -p /tmp/kaggle_out && tar xzf ~/Downloads/precision_check_outputs.tar.gz -C /tmp/kaggle_out
-   .venv/bin/python scripts/kaggle_env.py restore --from /tmp/kaggle_out
+   git checkout -b results/precision-check-2027-01-02
+   .venv/bin/python scripts/kaggle_env.py restore --from ~/Downloads/precision_check_outputs.tar.gz
    git status    # only new files under results/sweeps/<name>/ and results/manifests/
    ```
+
+   If the archive came from notebook 02 as of PR #12, it has no manifest, and
+   `restore` refuses it with a hint. Unpack it into a scratch directory instead
+   (**not** into the repository), and restore from that:
+   `mkdir -p /tmp/kaggle_out && tar xzf <archive> -C /tmp/kaggle_out`, then
+   `restore --from /tmp/kaggle_out`.
 
 3. Check the progress log (`results/sweeps/<name>/progress.jsonl`). It should end
    in `sweep_end`, with no `run_failed`. The `git_commit` in `sweep.json` should be
@@ -245,7 +303,7 @@ URL and the User-Agent that was sent:
 - **A different ETag or size:** MVTec re-uploaded the archive. The fetch stops
   before downloading, so `docs/datasets.md` §1.6 can be checked first.
 
-### The saved output is cut off at 500 files (fixed for the dataset, issue #11)
+### The saved output is cut off at 500 files (fixed: dataset issue #11, sweeps issue #13)
 
 **What happened.** On 2026-12-27, version 2 of notebook 01 (tag
 `data-fetch-2026-12-27b`) ran without an error. Its `integrity_report.json`,
@@ -287,7 +345,7 @@ ends. Two checks now cover it:
 
 All three show up on the first run.
 
-**Open: notebook 02's own output can pass 500 files.** Notebook 02 saves its
+**Notebook 02's own output (fixed, issue #13).** Notebook 02 used to save its
 whole clone, `/kaggle/working/fewshot-anomaly-dino`. Counted from the repository
 and the sweep files on 2026-12-27:
 
@@ -298,13 +356,10 @@ and the sweep files on 2026-12-27:
 | `sanity_anomalydino_672_dev` (120 runs) | 240 |
 | `sanity_anomalydino_448` (225 runs) | 450 |
 
-Each total excludes support manifests, `.git` and the progress log.
+Each total excludes support manifests, `.git` and the progress log. Stage B
+would have passed 500 on configs, results and clone alone (at least 567). Stage A
+would have come close (at least 357, before its manifests).
 
-- Stage B passes 500 on configs, results and clone alone (at least 567).
-- Stage A is close (at least 357, before its manifests).
-- `precision_check` is well under.
-
-The `<sweep>_outputs.tar.gz` bundle is a single file, but which files Kaggle
-drops is not known, and resuming (section 3) reads the saved tree. **This must
-be fixed before the sanity sweeps run on Kaggle.** It is not fixed in this
-change.
+Now the clone lives in `/tmp`, and the session saves one verified
+`<sweep>_outputs.tar.gz` (section 2). Resume and `restore` read from it
+(section 3).
