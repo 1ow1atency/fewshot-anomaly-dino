@@ -164,3 +164,16 @@ def test_script_pack_verify_restore(tmp_path, monkeypatch, capsys):
     archive.write_bytes(archive.read_bytes()[:-8])
     assert mod.main(["verify", "--archive", str(archive)]) == 1
     assert mod.main(["restore", "--from", str(archive)]) == 1
+
+
+def test_every_step_runs_unbuffered(tmp_path):
+    """Steps print to a pipe; PYTHONUNBUFFERED=1 makes their output appear as it
+    is printed instead of in 8 KB blocks (a sweep's progress would stay hidden)."""
+    record = "import os; open({!r}, 'a').write(os.environ.get('PYTHONUNBUFFERED', '-') + '\\n')"
+    out = tmp_path / "env.txt"
+    code, _, _ = _run(tmp_path, [
+        Step("plain", _py(record.format(str(out)))),
+        Step("with data", _py(record.format(str(out))), data_root=True),
+        Step("watched", _py(record.format(str(out))), watch=True),
+    ])
+    assert code == 0 and out.read_text().split() == ["1", "1", "1"]

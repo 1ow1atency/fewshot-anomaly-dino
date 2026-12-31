@@ -21,7 +21,8 @@ Outputs are packed into ``<out_dir>/<sweep>_outputs.tar.gz``
 - **when a step fails** or the session is interrupted (SIGTERM or Ctrl-C).
 
 The first failing step stops the session, and the run's exit code is that
-step's.
+step's. Steps run with ``PYTHONUNBUFFERED=1``, so their output reaches the
+notebook as it is printed.
 """
 
 from __future__ import annotations
@@ -135,7 +136,10 @@ def run_session(
         return m
 
     do_pack = pack or default_pack
-    env = {**os.environ, "DATA_ROOT": str(cfg.data_root)}
+    # Every step's stdout goes to a pipe (the notebook cell), where Python would
+    # otherwise hold back up to 8 KB, hiding a sweep's progress until it ends.
+    base_env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+    env = {**base_env, "DATA_ROOT": str(cfg.data_root)}
 
     def run_watched(step: Step) -> int:
         proc = subprocess.Popen(list(step.argv), cwd=repo, env={**env, **step.env})
@@ -172,7 +176,7 @@ def run_session(
             if step.watch:
                 rc = run_watched(step)
             else:
-                step_env = {**(env if step.data_root else os.environ), **step.env}
+                step_env = {**(env if step.data_root else base_env), **step.env}
                 rc = subprocess.run(list(step.argv), cwd=repo, env=step_env).returncode
             if rc != 0:
                 echo(f"[session] step {i} ({step.name}) failed with exit code {rc}; stopping")
