@@ -1,0 +1,1145 @@
+{
+  "backbone": {
+    "feature_dim": 384,
+    "name": "dinov2_vits14",
+    "patch_multiple": 14,
+    "weights_sha256": "b938bf1bc15cd2ec0feacfe3a1bb553fe8ea9ca46a7e1d8d00217f29aef60cd9"
+  },
+  "category": "screw",
+  "config": {
+    "augmentation": {
+      "angles": [
+        0,
+        45,
+        90,
+        135,
+        180,
+        225,
+        270,
+        315
+      ],
+      "rotation": "none"
+    },
+    "data_config": "configs/data.yaml",
+    "detector": {
+      "convention": "anomalydino",
+      "image_score": "mean_top1p",
+      "k_neighbors": 1,
+      "knn": {
+        "bank_chunk": 16384,
+        "compute_dtype": "float32",
+        "query_chunk": 2048,
+        "refine": 8
+      },
+      "masking": "anomalydino_table",
+      "metric": "cosine",
+      "smoothing_sigma": 4
+    },
+    "eval_config": "configs/eval.yaml",
+    "evaluate": {
+      "pixel_metrics": true,
+      "profile_latency": true
+    },
+    "features": {
+      "backbone": "dinov2_vits14",
+      "cache_dtype": "float32",
+      "cache_root": "results/features",
+      "masking": {
+        "border": 0.2,
+        "center_keep_fraction": 0.35,
+        "kernel_size": 3,
+        "pca_random_state": null,
+        "pca_solver": "full",
+        "threshold": 10
+      },
+      "options": {},
+      "preprocess": {
+        "decoder": "pil",
+        "interpolation": "bicubic",
+        "mean": [
+          0.485,
+          0.456,
+          0.406
+        ],
+        "patch_multiple": 14,
+        "resize_mode": "smaller_edge",
+        "size": 448,
+        "std": [
+          0.229,
+          0.224,
+          0.225
+        ]
+      },
+      "pretrained": true
+    },
+    "output": {
+      "results_root": "results/runs"
+    },
+    "purpose": "precision_check",
+    "run": {
+      "category": "screw",
+      "dataset": "mvtec",
+      "device": "auto",
+      "k": 1,
+      "seed": 1001
+    },
+    "support": {
+      "strategy": "random"
+    }
+  },
+  "config_path": "/kaggle/working/fewshot-anomaly-dino/results/sweeps/precision_check/configs/float32/screw/k1_seed1001.yaml",
+  "config_sha256": "caeb900060d1e54c04bae785eeeb8ef692eb02c5ef8b5d78fcc70b75fed96327",
+  "created_utc": "2026-12-31T22:02:49+00:00",
+  "data_config_sha256": "6376550ed4eecf39ac45697c2e79a693d300ecd4a4c05a97cb4cb950410ba8b3",
+  "dataset": "mvtec_ad",
+  "environment": {
+    "device": "cuda",
+    "gpu": "Tesla T4",
+    "numpy": "2.1.3",
+    "platform": "Linux-6.18.67+-x86_64-with-glibc2.39",
+    "python": "3.13.16",
+    "torch": "2.11.0+cu130",
+    "torch_cuda": "13.0"
+  },
+  "eval_config_sha256": "e5f0e0a7ad8900d3a5c27a504fb3eada89eb2f581d81229290a06ef892c0e02e",
+  "exploratory": false,
+  "feature_cache": {
+    "built_this_run": false,
+    "directory": "/kaggle/working/fewshot-anomaly-dino/results/features/mvtec_ad/screw/dinov2_vits14_448_5ec39d647e596442",
+    "dtype": "float32",
+    "exploratory": false,
+    "fingerprint": "5ec39d647e5964422f69b742634aa78ab3f87546fa5b6cc31392be91bd0995c1",
+    "git_commit": "7f543337522adab95b13b615717b3348203ecf94"
+  },
+  "git_commit": "7f543337522adab95b13b615717b3348203ecf94",
+  "git_dirty": false,
+  "k": 1,
+  "latency": {
+    "max_ms": 291.21051300001,
+    "mean_ms": 233.37550001999603,
+    "median_ms": 232.22598049994758,
+    "min_ms": 222.4102039999707,
+    "p95_ms": 242.75076699996134,
+    "repeats": 100,
+    "std_ms": 8.28011011097374,
+    "synchronized": true,
+    "warmup": 10
+  },
+  "manifest_path": "/kaggle/working/fewshot-anomaly-dino/results/manifests/mvtec_ad/screw/k1_random_seed1001.json",
+  "memory": {
+    "device": "cuda",
+    "peak_gpu_bytes": 131885568,
+    "peak_gpu_mib": 125.77587890625,
+    "peak_gpu_reserved_bytes": 161480704
+  },
+  "memory_bank_patches": 1024,
+  "metrics": {
+    "aupro": 0.8143776808324276,
+    "image_auroc": 0.6564869850379176,
+    "pixel_auroc": 0.9443138069502968
+  },
+  "n_anomalous": 119,
+  "n_test": 160,
+  "per_image": [
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/000.png",
+      "score": 0.2898459082316588
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/001.png",
+      "score": 0.3336658296890616
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/002.png",
+      "score": 0.35732988781700736
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/003.png",
+      "score": 0.35308057678455573
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/004.png",
+      "score": 0.37295319708880925
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/005.png",
+      "score": 0.3846559516903155
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/006.png",
+      "score": 0.3312043519877702
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/007.png",
+      "score": 0.16253259754018023
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/008.png",
+      "score": 0.24484426792391054
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/009.png",
+      "score": 0.28254780451578604
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/010.png",
+      "score": 0.1992676751301532
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/011.png",
+      "score": 0.31829306945985225
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/012.png",
+      "score": 0.36249266099868904
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/013.png",
+      "score": 0.33862118754817055
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/014.png",
+      "score": 0.3988376497538027
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/015.png",
+      "score": 0.3418442703689059
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/016.png",
+      "score": 0.3294084515025918
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/017.png",
+      "score": 0.2328798301837589
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/018.png",
+      "score": 0.18137603821497353
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/019.png",
+      "score": 0.22124190940331015
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/020.png",
+      "score": 0.36592706670049735
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/021.png",
+      "score": 0.3496982310244552
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/022.png",
+      "score": 0.4050114766159652
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/023.png",
+      "score": 0.4424276328127309
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/024.png",
+      "score": 0.35347364809745635
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/025.png",
+      "score": 0.420093133945456
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/026.png",
+      "score": 0.13039585262437428
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/027.png",
+      "score": 0.20382561071214272
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/028.png",
+      "score": 0.35207539747751737
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/029.png",
+      "score": 0.422250407014506
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/030.png",
+      "score": 0.35208463575271864
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/031.png",
+      "score": 0.19982309950139107
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/032.png",
+      "score": 0.3424308259709075
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/033.png",
+      "score": 0.17423281699984625
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/034.png",
+      "score": 0.35545822053154785
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/035.png",
+      "score": 0.3665728812535265
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/036.png",
+      "score": 0.35170706327638285
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/037.png",
+      "score": 0.259555069498963
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/038.png",
+      "score": 0.13122293885623817
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/039.png",
+      "score": 0.19633980019182037
+    },
+    {
+      "defect_type": "good",
+      "label": 0,
+      "relpath": "screw/test/good/040.png",
+      "score": 0.26634584478422213
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/000.png",
+      "score": 0.1916765756389058
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/001.png",
+      "score": 0.30463121435684765
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/002.png",
+      "score": 0.21545502324364807
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/003.png",
+      "score": 0.38858000537405585
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/004.png",
+      "score": 0.39960664268753654
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/005.png",
+      "score": 0.3135948489822361
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/006.png",
+      "score": 0.20602577577792144
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/007.png",
+      "score": 0.29582864859621927
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/008.png",
+      "score": 0.4089051794810382
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/009.png",
+      "score": 0.47013550985400165
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/010.png",
+      "score": 0.19455932692696082
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/011.png",
+      "score": 0.33866083921438256
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/012.png",
+      "score": 0.19356248029440296
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/013.png",
+      "score": 0.3067619593306484
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/014.png",
+      "score": 0.3752499553225734
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/015.png",
+      "score": 0.3610404589817047
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/016.png",
+      "score": 0.25376782090132427
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/017.png",
+      "score": 0.3382683352631441
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/018.png",
+      "score": 0.35892714546649895
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/019.png",
+      "score": 0.36055471547523704
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/020.png",
+      "score": 0.17519674254101775
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/021.png",
+      "score": 0.37681001613635046
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/022.png",
+      "score": 0.3571542077188508
+    },
+    {
+      "defect_type": "manipulated_front",
+      "label": 1,
+      "relpath": "screw/test/manipulated_front/023.png",
+      "score": 0.2636107748954002
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/000.png",
+      "score": 0.3096996640437147
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/001.png",
+      "score": 0.3983814921166
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/002.png",
+      "score": 0.30561503576919535
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/003.png",
+      "score": 0.3204526616502227
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/004.png",
+      "score": 0.23517877549294056
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/005.png",
+      "score": 0.42695796668381225
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/006.png",
+      "score": 0.4030809044867474
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/007.png",
+      "score": 0.3986553929791665
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/008.png",
+      "score": 0.332195129702782
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/009.png",
+      "score": 0.24990163450174196
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/010.png",
+      "score": 0.2600938015652274
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/011.png",
+      "score": 0.4064035836725147
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/012.png",
+      "score": 0.3007338965353322
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/013.png",
+      "score": 0.3858356021572175
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/014.png",
+      "score": 0.34050510259175215
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/015.png",
+      "score": 0.36546523095911054
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/016.png",
+      "score": 0.35129029003974993
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/017.png",
+      "score": 0.2810860448769208
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/018.png",
+      "score": 0.41196541644468176
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/019.png",
+      "score": 0.410602724654659
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/020.png",
+      "score": 0.37777458817496423
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/021.png",
+      "score": 0.35315989274821397
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/022.png",
+      "score": 0.3863287063445539
+    },
+    {
+      "defect_type": "scratch_head",
+      "label": 1,
+      "relpath": "screw/test/scratch_head/023.png",
+      "score": 0.36549568421418865
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/000.png",
+      "score": 0.4609890719810913
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/001.png",
+      "score": 0.380486780403621
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/002.png",
+      "score": 0.3312155881536941
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/003.png",
+      "score": 0.31322320920108887
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/004.png",
+      "score": 0.41439593319307716
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/005.png",
+      "score": 0.34507233189294706
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/006.png",
+      "score": 0.5088259497714949
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/007.png",
+      "score": 0.397558258216007
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/008.png",
+      "score": 0.5242245908770826
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/009.png",
+      "score": 0.4458858564122693
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/010.png",
+      "score": 0.35734889387067537
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/011.png",
+      "score": 0.46347546901536285
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/012.png",
+      "score": 0.36958844664884155
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/013.png",
+      "score": 0.4265232839452088
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/014.png",
+      "score": 0.40499313432318207
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/015.png",
+      "score": 0.49966188659258187
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/016.png",
+      "score": 0.4114752314635304
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/017.png",
+      "score": 0.34234559310164836
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/018.png",
+      "score": 0.4211637125353632
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/019.png",
+      "score": 0.5189759614628825
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/020.png",
+      "score": 0.40253751585211417
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/021.png",
+      "score": 0.3749088818951572
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/022.png",
+      "score": 0.4052203216028488
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/023.png",
+      "score": 0.3179477574875506
+    },
+    {
+      "defect_type": "scratch_neck",
+      "label": 1,
+      "relpath": "screw/test/scratch_neck/024.png",
+      "score": 0.44398897029217216
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/000.png",
+      "score": 0.38341172776784443
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/001.png",
+      "score": 0.3866857534217395
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/002.png",
+      "score": 0.25287930732938146
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/003.png",
+      "score": 0.3488755031784241
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/004.png",
+      "score": 0.3456660548499676
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/005.png",
+      "score": 0.3229237813870842
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/006.png",
+      "score": 0.33241322097492143
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/007.png",
+      "score": 0.41110891880586564
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/008.png",
+      "score": 0.34949705804822606
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/009.png",
+      "score": 0.34544132078392004
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/010.png",
+      "score": 0.3628508680308729
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/011.png",
+      "score": 0.38048078384905915
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/012.png",
+      "score": 0.22616922163306868
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/013.png",
+      "score": 0.3349376715543696
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/014.png",
+      "score": 0.32466213487811674
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/015.png",
+      "score": 0.35905440432279856
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/016.png",
+      "score": 0.40075929169580665
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/017.png",
+      "score": 0.3892398825745194
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/018.png",
+      "score": 0.3826564060978358
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/019.png",
+      "score": 0.3418309911818624
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/020.png",
+      "score": 0.21054540121400733
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/021.png",
+      "score": 0.3384926616479301
+    },
+    {
+      "defect_type": "thread_side",
+      "label": 1,
+      "relpath": "screw/test/thread_side/022.png",
+      "score": 0.4238080508376186
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/000.png",
+      "score": 0.3997005192312758
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/001.png",
+      "score": 0.43293472964952134
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/002.png",
+      "score": 0.28126439044902113
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/003.png",
+      "score": 0.17365044241457478
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/004.png",
+      "score": 0.4091155120171197
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/005.png",
+      "score": 0.3058346940776081
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/006.png",
+      "score": 0.28287699955306084
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/007.png",
+      "score": 0.341492089351154
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/008.png",
+      "score": 0.28051707921713687
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/009.png",
+      "score": 0.3739410048506822
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/010.png",
+      "score": 0.44504212296258777
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/011.png",
+      "score": 0.29903858058040644
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/012.png",
+      "score": 0.36968863956980297
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/013.png",
+      "score": 0.3517446983302537
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/014.png",
+      "score": 0.45871318936198024
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/015.png",
+      "score": 0.37900209051512723
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/016.png",
+      "score": 0.37412278531099347
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/017.png",
+      "score": 0.3607095773700027
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/018.png",
+      "score": 0.3232632371901347
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/019.png",
+      "score": 0.330539016406877
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/020.png",
+      "score": 0.45750129741013934
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/021.png",
+      "score": 0.3319363298229079
+    },
+    {
+      "defect_type": "thread_top",
+      "label": 1,
+      "relpath": "screw/test/thread_top/022.png",
+      "score": 0.22982775784155166
+    }
+  ],
+  "pixel_metric_resolution": "native",
+  "pretrained": true,
+  "purpose": "precision_check",
+  "schema_version": 3,
+  "seed": 1001,
+  "settings": {
+    "cache_dtype": "float32",
+    "detector_convention": "anomalydino",
+    "masking": {
+      "applied": true,
+      "policy": "anomalydino_table",
+      "source": "AnomalyDINO dd35b0f src/utils.py:129-144"
+    },
+    "rotation": {
+      "angles": null,
+      "applied": false,
+      "policy": "none",
+      "source": "policy none"
+    }
+  },
+  "strategy": "random",
+  "support_files": [
+    "screw/train/good/187.png"
+  ],
+  "support_sha256": "691e347f39ff0760cc1ed7d8040175c34b2d0da3764db1db5b67e459f87f9c06",
+  "support_views": null,
+  "sweep": {
+    "name": "precision_check",
+    "sweep_file": "sweeps/precision_check.yaml",
+    "sweep_sha256": "d84599c01ba58cd6693ec7aad8069fb28bcfb1dcf5892ee28a3d169b47299cf2",
+    "variant": "float32"
+  },
+  "timing_s": {
+    "detection_all_test": 7.2015445890000365,
+    "features": 0.0,
+    "memory_bank": 0.0007277780000549683,
+    "support_views": 0.0004539000000249871,
+    "total": 62.968468159000054
+  },
+  "undefined_metrics": []
+}

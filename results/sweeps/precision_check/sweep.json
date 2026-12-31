@@ -1,0 +1,10 @@
+{
+  "created_utc": "2026-12-31T21:59:09+00:00",
+  "exploratory": false,
+  "git_commit": "7f543337522adab95b13b615717b3348203ecf94",
+  "n_runs": 30,
+  "name": "precision_check",
+  "purpose": "precision_check",
+  "sweep_file": "sweeps/precision_check.yaml",
+  "sweep_sha256": "d84599c01ba58cd6693ec7aad8069fb28bcfb1dcf5892ee28a3d169b47299cf2"
+}

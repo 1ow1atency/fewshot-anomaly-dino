@@ -1,0 +1,878 @@
+{
+  "candidate": "float16",
+  "criterion": null,
+  "environment": [
+    {
+      "PIL.__version__": "13.0.0",
+      "created_utc": "2026-12-31T21:57:27+00:00",
+      "cv2.__version__": "4.14.0",
+      "git_commit": "7f543337522adab95b13b615717b3348203ecf94",
+      "git_tag": "run-precision-2027-01-01",
+      "gpus": [
+        {
+          "capability": "7.5",
+          "index": 0,
+          "memory_gb": 15.64,
+          "name": "Tesla T4"
+        },
+        {
+          "capability": "7.5",
+          "index": 1,
+          "memory_gb": 15.64,
+          "name": "Tesla T4"
+        }
+      ],
+      "packages": {
+        "matplotlib": "3.10.0",
+        "mlflow": "3.19.0",
+        "numpy": "2.1.3",
+        "opencv-python-headless": "4.14.0.94",
+        "packaging": "26.3",
+        "pillow": "13.0.0",
+        "pyyaml": "6.0.3",
+        "scikit-learn": "1.6.1",
+        "scipy": "1.16.3",
+        "torch": "2.11.0+cu130",
+        "torchvision": "0.26.0+cu130",
+        "tqdm": "4.67.3"
+      },
+      "platform": "Linux-6.18.67+-x86_64-with-glibc2.39",
+      "python": "3.13.16",
+      "torch": {
+        "cuda_available": true,
+        "cuda_build": "13.0",
+        "cudnn": 92700,
+        "version": "2.11.0+cu130"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "path": "results/sweeps/precision_check/environment/2026-12-31T215727Z.json",
+      "sha256": "f72daa0a2dfe2378d667586e56ce77f027d10fc46b0cf79488adcc4d6391d1c3"
+    },
+    {
+      "path": "results/sweeps/precision_check/environment/data-staging_2026-12-31T215730Z.json",
+      "sha256": "b528877d82a34913466edb6e16e668a00370b7fafe57c8b9f0657f3449e6ece1"
+    },
+    {
+      "path": "results/sweeps/precision_check/progress.jsonl",
+      "sha256": "65c5526243a9981391f99b35ddacce0dfdfcea9ba5c0fa63c2fb1c00774b2f6d"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k16_seed1000.json",
+      "sha256": "797b22ae0610acd443500a8a26e18a8951315fbb2e97a1e35a5248e4909d6962"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k16_seed1001.json",
+      "sha256": "587e832fb8e63dbad0f281f772bb957976d1e41f6637d7b7a1779068c5340ef0"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k16_seed1002.json",
+      "sha256": "2aca1c336c0d352d3ac5236df63c923c027e7fce79467cbb736046c64a94ec93"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k1_seed1000.json",
+      "sha256": "6eed7a495136ad2278edaccafc5b927af08416241be4d0ca2cd70b2c35724d79"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k1_seed1001.json",
+      "sha256": "7fff61ae138ff2d2bfd66c1061ed28c4712080487c0ca1febc9c20ad4d213dbf"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k1_seed1002.json",
+      "sha256": "c4ab2799f621688909295238dbf3eae529f578ac8c97c924433c97610188452c"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k2_seed1000.json",
+      "sha256": "3189a98c42bb62cebb57d926d1385ba07bb1a35e492111433be45d78c2e12507"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k2_seed1001.json",
+      "sha256": "8813a3366b524fda11f751b6150dc0a732340ecd2ff557db98cd75aa0132f8a0"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k2_seed1002.json",
+      "sha256": "d9038eb6d19d29a14faf93d851087da12e62b522673c0aabb1ff40135eed38b7"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k4_seed1000.json",
+      "sha256": "a0ba860d0658ed83f9e77d1ec024e965254d7135016fe9995809ff889c3b4087"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k4_seed1001.json",
+      "sha256": "91155bd0b58f06b8e5834bfc9057ad84b324f970c420cfcd616c94a39721fb25"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k4_seed1002.json",
+      "sha256": "9e77f468e44607e13549cdb04792cf3e8bea02ee358161d03a0e7ccfbd35e3f8"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k8_seed1000.json",
+      "sha256": "16366b3f348f5e2bf5d228e881798a79b2119a22db5dbd9e388e8456d00a564c"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k8_seed1001.json",
+      "sha256": "dc94654c119821f8d3abe49a6f2222a0a4803d5493d758bb8fbaa049391a38b5"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float16/k8_seed1002.json",
+      "sha256": "96520797062c564d21994257bd95358427e324ec09a299493fee3fead509d7af"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k16_seed1000.json",
+      "sha256": "d515a4bcde6153e7347f6a31acae24b1c93f86e6afb5cce90e30cc7d0f873a9c"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k16_seed1001.json",
+      "sha256": "777da2c7c8969aac8a64947d132933876f03eb9df10709a8f1ec9aa0f8296e75"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k16_seed1002.json",
+      "sha256": "d649f47c662e105b6cd4fd9a259b4659839b030469269bc917123812f1a7005b"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k1_seed1000.json",
+      "sha256": "ecb058ffbb19e297aa5c738ba33da0050a049da06e3577797a39155b58e9eba6"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k1_seed1001.json",
+      "sha256": "15fd002cce529f30515fcafa57b614bde8fe7df5c853d99abfca76c47673a7a5"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k1_seed1002.json",
+      "sha256": "5c167b924651fbec4fd69b36f734a7349e46d29d4c7a96ed7d9a15459208c79a"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k2_seed1000.json",
+      "sha256": "1924fc90b0bfdb88b7699d4d1b8a72093ceb4d6605cd8dfe7830c21e0ed1d215"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k2_seed1001.json",
+      "sha256": "282436a8a67a7a4f3faebb2ac0ada6458b65d7169af7f01a227c437ffc520207"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k2_seed1002.json",
+      "sha256": "a33f84bbed7c8aa5c885f58c0183def7e828e024c95383b654e540dac2d7c6f8"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k4_seed1000.json",
+      "sha256": "9f91b53dd48013ffcdba315a862f07c62ba6da972aa1923082ceb90a5fa9459e"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k4_seed1001.json",
+      "sha256": "2d8f37b3a0bc15498e04afd01b5df061685067e91220f803d04e6810e45440c7"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k4_seed1002.json",
+      "sha256": "b066cefdcbfa4559303690848a308e1178d3354b84798983d62a3313121c18bc"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k8_seed1000.json",
+      "sha256": "d5b618e3871fd30f8fc033710098159622a249762afe66027baa74af0c5cfb32"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k8_seed1001.json",
+      "sha256": "3795c1bca95a0dee2a152a07de69c2bca3e0cf50c0c1548f71e77f5c727956d2"
+    },
+    {
+      "path": "results/sweeps/precision_check/results/mvtec_ad/screw/float32/k8_seed1002.json",
+      "sha256": "4e4ec8c3320a372db64aafb5b1138070502b724a955d3972d4e4f789bf460fc6"
+    }
+  ],
+  "provenance": {
+    "exploratory": false,
+    "git_commit": "7f543337522adab95b13b615717b3348203ecf94",
+    "sweep": "precision_check",
+    "sweep_sha256": [
+      "d84599c01ba58cd6693ec7aad8069fb28bcfb1dcf5892ee28a3d169b47299cf2"
+    ]
+  },
+  "reference": "float32",
+  "report_provenance": {
+    "exploratory": false,
+    "git_commit": "6bed05ac11521a3069cb1492363095940f449618",
+    "git_dirty": false
+  },
+  "rows": [
+    {
+      "aupro": {
+        "diff": -2.4161773305442225e-06,
+        "float16": 0.830614988166437,
+        "float32": 0.8306174043437675
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.6782127485140398,
+        "float32": 0.6782127485140398
+      },
+      "k": 1,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": -6.594539215809547e-07,
+        "float16": 0.95382392349928,
+        "float32": 0.9538245829532016
+      },
+      "score_abs_diff": {
+        "max": 2.009199226865599e-05,
+        "mean": 3.8088351135693794e-06
+      },
+      "seed": 1000
+    },
+    {
+      "aupro": {
+        "diff": -1.2404287250689094e-06,
+        "float16": 0.8143764404037025,
+        "float32": 0.8143776808324276
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.6564869850379176,
+        "float32": 0.6564869850379176
+      },
+      "k": 1,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": -5.890423732113348e-07,
+        "float16": 0.9443132179079236,
+        "float32": 0.9443138069502968
+      },
+      "score_abs_diff": {
+        "max": 2.5553077005691094e-05,
+        "mean": 4.417734496797374e-06
+      },
+      "seed": 1001
+    },
+    {
+      "aupro": {
+        "diff": 1.1049783987804318e-07,
+        "float16": 0.8362724142162453,
+        "float32": 0.8362723037184054
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.6507481041196966,
+        "float32": 0.6507481041196966
+      },
+      "k": 1,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": -1.7129193419229694e-07,
+        "float16": 0.9528282183689797,
+        "float32": 0.9528283896609139
+      },
+      "score_abs_diff": {
+        "max": 1.4724739534288656e-05,
+        "mean": 3.9237705440405e-06
+      },
+      "seed": 1002
+    },
+    {
+      "aupro": {
+        "diff": -1.9782791320643867e-06,
+        "float16": 0.8634423450507378,
+        "float32": 0.8634443233298699
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.7220741955318712,
+        "float32": 0.7220741955318712
+      },
+      "k": 2,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": -3.456256050249351e-07,
+        "float16": 0.961415957729302,
+        "float32": 0.961416303354907
+      },
+      "score_abs_diff": {
+        "max": 2.009199226865599e-05,
+        "mean": 3.584223007873505e-06
+      },
+      "seed": 1000
+    },
+    {
+      "aupro": {
+        "diff": -2.0075434370436795e-06,
+        "float16": 0.8114415335335783,
+        "float32": 0.8114435410770153
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.626152900184464,
+        "float32": 0.626152900184464
+      },
+      "k": 2,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": -7.977764057143233e-07,
+        "float16": 0.9435366458840458,
+        "float32": 0.9435374436604516
+      },
+      "score_abs_diff": {
+        "max": 2.7342120966278305e-05,
+        "mean": 4.816244811383687e-06
+      },
+      "seed": 1001
+    },
+    {
+      "aupro": {
+        "diff": -8.467490274499667e-07,
+        "float16": 0.841656114837645,
+        "float32": 0.8416569615866725
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.665095306415249,
+        "float32": 0.665095306415249
+      },
+      "k": 2,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": -3.280096569913127e-07,
+        "float16": 0.9555195743501493,
+        "float32": 0.9555199023598063
+      },
+      "score_abs_diff": {
+        "max": 1.6201262531156946e-05,
+        "mean": 3.908533007836688e-06
+      },
+      "seed": 1002
+    },
+    {
+      "aupro": {
+        "diff": -6.218830399529196e-07,
+        "float16": 0.8766304786976981,
+        "float32": 0.876631100580738
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.00020496003279357744,
+        "float16": 0.6997335519573683,
+        "float32": 0.6995285919245747
+      },
+      "k": 4,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": 3.9947435470644166e-08,
+        "float16": 0.9634154452638005,
+        "float32": 0.963415405316365
+      },
+      "score_abs_diff": {
+        "max": 1.1792342567762404e-05,
+        "mean": 3.6335398603896603e-06
+      },
+      "seed": 1000
+    },
+    {
+      "aupro": {
+        "diff": 1.6552917092571562e-07,
+        "float16": 0.8888165163395312,
+        "float32": 0.8888163508103603
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.8161508505841361,
+        "float32": 0.8161508505841361
+      },
+      "k": 4,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": 6.779455752337071e-08,
+        "float16": 0.9716818013034384,
+        "float32": 0.9716817335088809
+      },
+      "score_abs_diff": {
+        "max": 1.209926905215708e-05,
+        "mean": 3.193216221857812e-06
+      },
+      "seed": 1001
+    },
+    {
+      "aupro": {
+        "diff": -1.372297697144198e-06,
+        "float16": 0.8918848599469175,
+        "float32": 0.8918862322446146
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.8231194916991187,
+        "float32": 0.8231194916991187
+      },
+      "k": 4,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": -2.877467311090953e-07,
+        "float16": 0.9739149431912189,
+        "float32": 0.97391523093795
+      },
+      "score_abs_diff": {
+        "max": 1.6201262531156946e-05,
+        "mean": 3.1942692277384805e-06
+      },
+      "seed": 1002
+    },
+    {
+      "aupro": {
+        "diff": 2.0571667085356182e-06,
+        "float16": 0.9033605397361004,
+        "float32": 0.9033584825693919
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.7673703627792581,
+        "float32": 0.7673703627792581
+      },
+      "k": 8,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": 4.190560153327638e-07,
+        "float16": 0.9724179068635879,
+        "float32": 0.9724174878075725
+      },
+      "score_abs_diff": {
+        "max": 8.735167140450084e-06,
+        "mean": 3.1846465967648454e-06
+      },
+      "seed": 1000
+    },
+    {
+      "aupro": {
+        "diff": 3.5436012401079964e-06,
+        "float16": 0.8859469483201947,
+        "float32": 0.8859434047189546
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.8415658946505431,
+        "float32": 0.8415658946505431
+      },
+      "k": 8,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": 5.679289963866907e-07,
+        "float16": 0.9756656017375132,
+        "float32": 0.9756650338085168
+      },
+      "score_abs_diff": {
+        "max": 1.2949966965880577e-05,
+        "mean": 3.0229103652942674e-06
+      },
+      "seed": 1001
+    },
+    {
+      "aupro": {
+        "diff": 1.2404967445478476e-06,
+        "float16": 0.9118530709769562,
+        "float32": 0.9118518304802117
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.8772289403566305,
+        "float32": 0.8772289403566305
+      },
+      "k": 8,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": 4.2810431477580124e-07,
+        "float16": 0.9775637727140166,
+        "float32": 0.9775633446097018
+      },
+      "score_abs_diff": {
+        "max": 1.482685689879748e-05,
+        "mean": 3.0512923735835986e-06
+      },
+      "seed": 1002
+    },
+    {
+      "aupro": {
+        "diff": 1.9546688881932894e-06,
+        "float16": 0.9483972072064567,
+        "float32": 0.9483952525375685
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.9407665505226481,
+        "float32": 0.9407665505226481
+      },
+      "k": 16,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": 3.3045219449689966e-07,
+        "float16": 0.9878075539036291,
+        "float32": 0.9878072234514346
+      },
+      "score_abs_diff": {
+        "max": 8.347578346556972e-06,
+        "mean": 2.395256538003515e-06
+      },
+      "seed": 1000
+    },
+    {
+      "aupro": {
+        "diff": 2.892084512984283e-06,
+        "float16": 0.9264481558221385,
+        "float32": 0.9264452637376255
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.8848124615699938,
+        "float32": 0.8848124615699938
+      },
+      "k": 16,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": 3.8024304305217527e-07,
+        "float16": 0.9850680856591574,
+        "float32": 0.9850677054161143
+      },
+      "score_abs_diff": {
+        "max": 1.2183677981530971e-05,
+        "mean": 2.8481047280435113e-06
+      },
+      "seed": 1001
+    },
+    {
+      "aupro": {
+        "diff": 1.5510711265376287e-06,
+        "float16": 0.9348860806260628,
+        "float32": 0.9348845295549363
+      },
+      "category": "screw",
+      "dataset": "mvtec_ad",
+      "image_auroc": {
+        "diff": 0.0,
+        "float16": 0.9051035048165608,
+        "float32": 0.9051035048165608
+      },
+      "k": 16,
+      "n_test": 160,
+      "pixel_auroc": {
+        "diff": 4.80157737681175e-07,
+        "float16": 0.9852287291487791,
+        "float32": 0.9852282489910414
+      },
+      "score_abs_diff": {
+        "max": 1.8870232658951824e-05,
+        "mean": 2.8834394282144413e-06
+      },
+      "seed": 1002
+    }
+  ],
+  "staging": [
+    {
+      "archive_check_ok": true,
+      "disk": {
+        "checked_at": "/tmp",
+        "free_bytes": 2683662770176,
+        "required_bytes": 5822218240
+      },
+      "finished_utc": "2026-12-31T21:59:00+00:00",
+      "footprint": {
+        "dirs": 236,
+        "files": 6644,
+        "member_bytes": 5271247124,
+        "required_bytes": 5285347328
+      },
+      "integrity_inspected_images": true,
+      "integrity_ok": true,
+      "n_archives_found": 1,
+      "n_trees_found": 0,
+      "ok": true,
+      "redaction": {
+        "fields_changed": [
+          "archive_check.root",
+          "found.archives[0]",
+          "source_path"
+        ],
+        "reason": "publication in the repository (PR #17): the paths named the Kaggle account and the private dataset",
+        "redacted_on": "2027-01-01",
+        "replacement": "the path prefix /kaggle/input/datasets/<Kaggle account>/<private dataset slug> was replaced by /kaggle/input/datasets/<kaggle-user>/<dataset>; the rest of each path is unchanged",
+        "summary": "paths in archive_check.root, found.archives[0], source_path had the Kaggle account and private dataset name replaced by `/kaggle/input/datasets/<kaggle-user>/<dataset>`; no other value was changed, and only this note was added.",
+        "unchanged": "every other key and value is exactly as scripts/stage_mvtec.py wrote it; this 'redaction' key is the only addition",
+        "unredacted_copy": "kept only in the Kaggle notebook output archive, not in the repository"
+      },
+      "seconds": 90.0,
+      "source": "archive",
+      "started_utc": "2026-12-31T21:57:30+00:00"
+    }
+  ],
+  "summary": {
+    "aupro": {
+      "at": {
+        "k": 8,
+        "seed": 1001
+      },
+      "max_abs_diff": 3.5436012401079964e-06,
+      "n_undefined": 0,
+      "undefined_at": []
+    },
+    "image_auroc": {
+      "at": {
+        "k": 4,
+        "seed": 1000
+      },
+      "max_abs_diff": 0.00020496003279357744,
+      "n_undefined": 0,
+      "undefined_at": []
+    },
+    "n_pairs": 15,
+    "n_runs": 30,
+    "pixel_auroc": {
+      "at": {
+        "k": 2,
+        "seed": 1001
+      },
+      "max_abs_diff": 7.977764057143233e-07,
+      "n_undefined": 0,
+      "undefined_at": []
+    },
+    "score_abs_diff": {
+      "at": {
+        "k": 2,
+        "seed": 1001
+      },
+      "max": 2.7342120966278305e-05
+    }
+  },
+  "timing": {
+    "cache_builds": [
+      {
+        "feature_seconds": 80.99840876400003,
+        "k": 1,
+        "run_seconds": 145.015,
+        "seed": 1000,
+        "variant": "float16"
+      },
+      {
+        "feature_seconds": 86.95324382900003,
+        "k": 1,
+        "run_seconds": 156.877,
+        "seed": 1000,
+        "variant": "float32"
+      }
+    ],
+    "per_run": [
+      {
+        "k": 1,
+        "seconds": 156.877,
+        "seed": 1000,
+        "variant": "float32"
+      },
+      {
+        "k": 1,
+        "seconds": 62.973,
+        "seed": 1001,
+        "variant": "float32"
+      },
+      {
+        "k": 1,
+        "seconds": 64.022,
+        "seed": 1002,
+        "variant": "float32"
+      },
+      {
+        "k": 2,
+        "seconds": 63.87,
+        "seed": 1000,
+        "variant": "float32"
+      },
+      {
+        "k": 2,
+        "seconds": 63.876,
+        "seed": 1001,
+        "variant": "float32"
+      },
+      {
+        "k": 2,
+        "seconds": 63.843,
+        "seed": 1002,
+        "variant": "float32"
+      },
+      {
+        "k": 4,
+        "seconds": 63.864,
+        "seed": 1000,
+        "variant": "float32"
+      },
+      {
+        "k": 4,
+        "seconds": 63.718,
+        "seed": 1001,
+        "variant": "float32"
+      },
+      {
+        "k": 4,
+        "seconds": 63.826,
+        "seed": 1002,
+        "variant": "float32"
+      },
+      {
+        "k": 8,
+        "seconds": 64.077,
+        "seed": 1000,
+        "variant": "float32"
+      },
+      {
+        "k": 8,
+        "seconds": 64.38,
+        "seed": 1001,
+        "variant": "float32"
+      },
+      {
+        "k": 8,
+        "seconds": 64.102,
+        "seed": 1002,
+        "variant": "float32"
+      },
+      {
+        "k": 16,
+        "seconds": 65.249,
+        "seed": 1000,
+        "variant": "float32"
+      },
+      {
+        "k": 16,
+        "seconds": 65.489,
+        "seed": 1001,
+        "variant": "float32"
+      },
+      {
+        "k": 16,
+        "seconds": 65.478,
+        "seed": 1002,
+        "variant": "float32"
+      },
+      {
+        "k": 1,
+        "seconds": 145.015,
+        "seed": 1000,
+        "variant": "float16"
+      },
+      {
+        "k": 1,
+        "seconds": 62.97,
+        "seed": 1001,
+        "variant": "float16"
+      },
+      {
+        "k": 1,
+        "seconds": 63.893,
+        "seed": 1002,
+        "variant": "float16"
+      },
+      {
+        "k": 2,
+        "seconds": 64.426,
+        "seed": 1000,
+        "variant": "float16"
+      },
+      {
+        "k": 2,
+        "seconds": 64.424,
+        "seed": 1001,
+        "variant": "float16"
+      },
+      {
+        "k": 2,
+        "seconds": 64.295,
+        "seed": 1002,
+        "variant": "float16"
+      },
+      {
+        "k": 4,
+        "seconds": 63.886,
+        "seed": 1000,
+        "variant": "float16"
+      },
+      {
+        "k": 4,
+        "seconds": 65.153,
+        "seed": 1001,
+        "variant": "float16"
+      },
+      {
+        "k": 4,
+        "seconds": 66.584,
+        "seed": 1002,
+        "variant": "float16"
+      },
+      {
+        "k": 8,
+        "seconds": 67.04,
+        "seed": 1000,
+        "variant": "float16"
+      },
+      {
+        "k": 8,
+        "seconds": 67.297,
+        "seed": 1001,
+        "variant": "float16"
+      },
+      {
+        "k": 8,
+        "seconds": 65.984,
+        "seed": 1002,
+        "variant": "float16"
+      },
+      {
+        "k": 16,
+        "seconds": 67.763,
+        "seed": 1000,
+        "variant": "float16"
+      },
+      {
+        "k": 16,
+        "seconds": 67.687,
+        "seed": 1001,
+        "variant": "float16"
+      },
+      {
+        "k": 16,
+        "seconds": 67.869,
+        "seed": 1002,
+        "variant": "float16"
+      }
+    ],
+    "run_seconds_all": {
+      "max": 156.877,
+      "median": 64.402,
+      "min": 62.97,
+      "n": 30
+    },
+    "run_seconds_without_cache_build": {
+      "max": 67.869,
+      "median": 64.3375,
+      "min": 62.97,
+      "n": 28
+    },
+    "sweep_seconds": 2121.0
+  }
+}

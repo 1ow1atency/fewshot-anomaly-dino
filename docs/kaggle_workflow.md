@@ -209,12 +209,19 @@ several sweep files with fewer categories each. A sanity sweep cannot simply be
 split: each stage of the criterion names exactly one sweep. Splitting one is a
 criterion change, made and approved before the run.
 
-**Also not verified:**
+**Measured in the precision check** (2026-12-31, tag `run-precision-2027-01-01`,
+GPU T4 x2; [results/reports/precision_check.md](../results/reports/precision_check.md)):
 
-- the size of `/tmp` and of `/kaggle/working` on the current image;
-- the runtime per run.
+- **Runtime per run:** the 28 runs that did not build a feature cache took
+  63.0–67.9 s each (median 64.3 s) on screw, at 448, with pixel metrics and
+  latency profiling. The two runs that built a cache took 156.9 s (float32) and
+  145.0 s (float16), of which feature extraction took 87.0 s and 81.0 s.
+- **Whole sweep:** `sweep_start` to `sweep_end` took 2121.0 s for 30 runs. The
+  Kaggle version took 2273.7 s in all, by Kaggle's own count.
+- **Free space on `/tmp`:** 2683662770176 bytes, as data staging measured it
+  before extraction.
 
-Both are read from the first sweep's progress log and disk-usage lines.
+**Still not measured:** the size of `/kaggle/working`.
 
 ## 4. Bring the results back
 
@@ -335,15 +342,16 @@ ends. Two checks now cover it:
 - notebook 02 checks the archive's MD5, or every count of an extracted tree,
   every time it runs.
 
-**Not verified yet:**
+**Settled by the first run** (precision check, 2026-12-31; data-staging record
+summarised in [results/reports/precision_check.md](../results/reports/precision_check.md)):
 
-- whether Kaggle unpacks a `.tar.xz` inside a dataset (notebook 02 handles both
-  cases; its staging report says which one it met);
-- whether a single 5.26 GB output file is accepted without trouble;
-- how long staging takes in notebook 02 (one MD5 pass, two decompression passes,
-  one image-header pass).
-
-All three show up on the first run.
+- **Kaggle did not unpack the `.tar.xz` in the dataset.** Staging found one
+  archive and no extracted tree (`source: archive`). The archive's size and MD5
+  check passed, and so did the full integrity check, image headers included.
+- **The single 5.26 GB output file was accepted.** The dataset made from
+  notebook 01's output held the archive, and its MD5 matched.
+- **Staging took 90 s** (21:57:30 to 21:59:00 UTC; the record's timestamps have
+  one-second resolution).
 
 **Notebook 02's own output (fixed, issue #13).** Notebook 02 used to save its
 whole clone, `/kaggle/working/fewshot-anomaly-dino`. Counted from the repository
