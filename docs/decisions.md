@@ -11,9 +11,9 @@ or **Proposed** (drafted by Claude under the [CLAUDE.md](../CLAUDE.md)
 principles — no test leakage, honesty over impressiveness, feasibility on a
 single 16 GB GPU — and awaiting the author's review). A Proposed entry is
 recorded so the reasoning is auditable; it is not settled, and nothing should be
-built on it without a decision. ADR-001 to ADR-017 are Decided; where one was
+built on it without a decision. ADR-001 to ADR-018 are Decided; where one was
 first drafted as a proposal, its status line says so. ADR-015 was approved on
-2026-12-23; ADR-016 on 2026-12-27; ADR-017 on 2027-01-01. **As of 2027-01-01 every
+2026-12-23; ADR-016 on 2026-12-27; ADR-017 and ADR-018 on 2027-01-01. **As of 2027-01-01 every
 entry is Decided.**
 
 Decisions here are binding on the plan. Where a decision constrains what may be
@@ -39,6 +39,63 @@ run or reported, the constraint is repeated in
 | ADR-015 | Sweep outputs are committed; one sweep directory, one commit; resume rules | **Decided** |
 | ADR-016 | MVTec AD moves between Kaggle notebooks as one verified archive (500-file output limit) | **Decided** |
 | ADR-017 | A notebook 02 session saves one verified, cumulative archive of its outputs | **Decided** |
+| ADR-018 | The float16 feature cache stays the default (decided after the precision check) | **Decided** |
+
+---
+
+## ADR-018 — The float16 feature cache stays the default
+
+**Status: Decided** (Ali Ekram, 2027-01-01, in the review of PR #17).
+
+**No acceptance criterion was pre-registered for this decision, and it was
+taken after seeing the precision-check results.** ADR-014 item 9 planned the
+check and said what to record: the float16-vs-float32 difference in per-image
+scores and in the metrics. It set no threshold. Research plan §5.4 and
+`sweeps/precision_check.yaml` set none either.
+
+**Decision.** `features.cache_dtype: float16` stays the default (research plan
+§5.4, ADR-014 item 9).
+
+**The evidence.**
+[results/reports/precision_check.md](../results/reports/precision_check.md),
+written by `scripts/compare_precision.py` from the precision-check run:
+- tag `run-precision-2027-01-01`, commit `7f54333`, 2026-12-31, Kaggle T4;
+- 15 float32/float16 pairs on screw, with k ∈ {1, 2, 4, 8, 16} and seeds
+  1000–1002.
+
+Largest absolute difference, float16 − float32:
+
+| Metric | 0–1 scale | AUROC points |
+|---|---:|---:|
+| image AUROC | 0.000204960 | 0.0205 |
+| pixel AUROC | 0.000000798 | 0.0000798 |
+| AUPRO | 0.000003544 | 0.000354 |
+
+The image AUROC difference occurs in one pair only (k = 4, seed 1000). It
+equals 1/(119 × 41): one anomalous–normal pair of test images changed order.
+The other 14 pairs are identical. The largest per-image score difference is
+0.000027342. No value was undefined.
+
+**Justification.** The yardstick is δ = 0.5 image-AUROC points (ADR-006),
+pre-registered as the smallest difference that counts as meaningful in this
+project. It was set for comparing support-selection strategies, and it is used
+here, after the fact, as a scale for "meaningful".
+- **Image AUROC:** the largest difference, 0.0205 points, is about 24 times
+  below δ (0.5 / 0.0205 = 24.4).
+- **Pixel AUROC and AUPRO:** their differences are smaller still.
+
+So the float16 cache does not change any result at a scale this project would
+report as a difference. float16 stores each value in 2 bytes instead of 4,
+so the cache takes half the disk and memory.
+
+**What it commits us to.**
+- **Cache dtype:** experiments use the float16 cache. The float32 config
+  (`configs/fewshot/dinov2_vits14_448_float32.yaml`) stays for checks only.
+- **Scope of the evidence:** one category, at 448, with DINOv2 ViT-S/14.
+  - Other backbones and resolutions have not been checked.
+  - If the plan adds one whose features may behave differently in float16, a
+    precision check on it is cheap and should come first.
+  - That check's criterion should be written down before it runs.
 
 ---
 
@@ -397,7 +454,7 @@ numbers are set beside published ones.
      No value was undefined.
    - *No acceptance criterion was pre-registered.* This item said what to
      record, not a threshold, so the result is recorded without a verdict.
-     Whether float16 stays the default is the author's decision, and is open.
+     The decision to keep float16 was taken afterwards: **ADR-018**.
 
 **Sanity check** (amended 2026-12-23). Two configs with purpose
 `sanity_check` reproduce the setting of AnomalyDINO's published MVTec AD
