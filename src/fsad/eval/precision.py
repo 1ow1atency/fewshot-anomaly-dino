@@ -175,4 +175,5 @@ def staging_summary(staging: Mapping[str, Any]) -> dict[str, Any]:
             "n_trees_found": len((staging.get("found") or {}).get("trees", [])),
             "integrity_ok": (staging.get("integrity") or {}).get("ok"),
             "integrity_inspected_images": staging.get("integrity_inspected_images"),
-            "footprint": staging.get("footprint")}
+            "footprint": staging.get("footprint"),
+            "disk": {k: (staging.get("disk") or {}).get(k) for k in ("checked_at", "free_bytes", "required_bytes")}}

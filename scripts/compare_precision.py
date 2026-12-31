@@ -111,7 +111,9 @@ def render(cmp: dict, timing: dict, envs: list[dict], staging: list[dict], *, re
                   f"(image headers inspected: {st['integrity_inspected_images']}).",
                   f"- {st['started_utc']} to {st['finished_utc']}: {st['seconds']:.0f} s "
                   "(the record's timestamps have one-second resolution).",
-                  f"- Unpacked: {st['footprint']['files']} files, {st['footprint']['member_bytes']} bytes."]
+                  f"- Unpacked: {st['footprint']['files']} files, {st['footprint']['member_bytes']} bytes.",
+                  f"- Free space at `{st['disk']['checked_at']}` before extraction: {st['disk']['free_bytes']} "
+                  f"bytes (required: {st['disk']['required_bytes']})."]
     lines += ["", "## Provenance", "",
               f"- Inputs: {len(files)} files (the results under `{results_dir}`, the progress log and "
               "the environment and data-staging records), listed with SHA-256 in the `.json`.",

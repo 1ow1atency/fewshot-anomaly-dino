@@ -98,9 +98,11 @@ def test_staging_summary_drops_paths():
            "found": {"archives": ["/kaggle/input/datasets/someone/x/a.tar.xz"], "trees": []},
            "archive_check": {"ok": True, "root": "/kaggle/input/datasets/someone/x/a.tar.xz"},
            "integrity": {"ok": True}, "integrity_inspected_images": True,
-           "footprint": {"files": 3, "member_bytes": 10}}
+           "footprint": {"files": 3, "member_bytes": 10},
+           "disk": {"checked_at": "/tmp", "free_bytes": 100, "required_bytes": 50}}
     s = staging_summary(rec)
     assert s["seconds"] == 90.0 and s["source"] == "archive" and s["n_trees_found"] == 0
+    assert s["disk"] == {"checked_at": "/tmp", "free_bytes": 100, "required_bytes": 50}
     assert "someone" not in json.dumps(s)
 
 
